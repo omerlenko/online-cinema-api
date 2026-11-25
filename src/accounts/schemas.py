@@ -1,3 +1,4 @@
+from datetime import date
 from enum import Enum
 from typing import Annotated
 
@@ -10,15 +11,22 @@ from pydantic import (
     Field,
     AliasPath,
     StringConstraints,
+    field_validator,
 )
 
-from src.accounts.models import UserGroupEnum
+from src.accounts.models import UserGroupEnum, GenderEnum
 from src.accounts.validators import validate_password_complexity
 from src.core.schemas import SortOrderEnum
 
 Password = Annotated[str, AfterValidator(validate_password_complexity)]
 Email = Annotated[
     EmailStr, BeforeValidator(lambda v: v.strip().lower() if isinstance(v, str) else v)
+]
+Name = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+]
+Info = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
 ]
 
 
@@ -63,6 +71,35 @@ class UserDetailResponseSchema(BaseModel):
     is_active: bool
 
     model_config = ConfigDict(from_attributes=True, validate_by_name=True)
+
+
+class UserProfileUpdateSchema(BaseModel):
+    first_name: Name | None = None
+    last_name: Name | None = None
+    gender: GenderEnum | None = None
+    date_of_birth: date | None = None
+    info: Info | None = None
+
+    @field_validator("date_of_birth")
+    @classmethod
+    def validate_date(cls, value: date | None) -> date | None:
+        min_date = date(year=1925, month=1, day=1)
+        max_date = date.today()
+        if value is not None and not min_date <= value <= max_date:
+            raise ValueError(f"Date of birth must be between {min_date} and {max_date}")
+
+        return value
+
+
+class UserProfileDetailSchema(BaseModel):
+    first_name: str | None = None
+    last_name: str | None = None
+    avatar: str | None = None
+    gender: GenderEnum | None = None
+    date_of_birth: date | None = None
+    info: str | None = None
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class UserSortField(str, Enum):

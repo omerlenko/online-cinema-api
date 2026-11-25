@@ -26,6 +26,8 @@ from src.accounts.schemas import (
     ResetPasswordRequestSchema,
     ChangeGroupRequestSchema,
     UserQueryParameters,
+    UserProfileDetailSchema,
+    UserProfileUpdateSchema,
 )
 from src.core.security import (
     verify_hashed_password,
@@ -298,6 +300,70 @@ async def get_current_user_detail(
     and whether the account is active.
     """
     return UserDetailResponseSchema.model_validate(current_user)
+
+
+@router.get(
+    "/me/profile",
+    summary="Get your profile",
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+    },
+)
+async def get_user_profile(
+    db: DbDep,
+    current_user: CurrentUserDep,
+) -> UserProfileDetailSchema:
+    """
+    Return current user profile details, including first name,
+    last name, avatar, gender, date of birth and short bio.
+
+    If profile was never filled out, all fields are returned as `null`.
+    """
+    profile = await crud.get_user_profile_by_user_id(db=db, user_id=current_user.id)
+    if profile is None:
+        return UserProfileDetailSchema()
+
+    return UserProfileDetailSchema.model_validate(profile)
+
+
+@router.patch(
+    "/me/profile",
+    summary="Update your profile",
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+    },
+)
+async def update_user_profile(
+    db: DbDep,
+    profile_data: UserProfileUpdateSchema,
+    current_user: CurrentUserDep,
+) -> UserProfileDetailSchema:
+    """
+    Update current user profile details, such as first name,
+    last name, gender, date of birth and short bio.
+
+    If the field was not included, it stays unchanged.
+    A field can't be an empty string. Explicit `null` clears the field.
+    """
+    profile = await crud.get_or_create_user_profile(db=db, user_id=current_user.id)
+    profile = await crud.update_user_profile(db=db, profile=profile, data=profile_data)
+
+    await db.commit()
+    return UserProfileDetailSchema.model_validate(profile)
 
 
 @router.post(

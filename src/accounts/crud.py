@@ -2,6 +2,7 @@ from datetime import datetime, timezone, timedelta
 from typing import cast, Any
 
 from sqlalchemy import select, delete, CursorResult, func, Select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
@@ -11,11 +12,13 @@ from src.accounts.models import (
     ActivationToken,
     RefreshToken,
     PasswordResetToken,
+    UserProfile,
 )
 from src.accounts.schemas import (
     UserRegistrationRequestSchema,
     UserQueryParameters,
     UserSortField,
+    UserProfileUpdateSchema,
 )
 from src.accounts.models import User
 from src.core.config import get_settings
@@ -112,6 +115,36 @@ async def create_user(
     await db.flush()
     await db.refresh(user)
     return user
+
+
+async def get_or_create_user_profile(db: AsyncSession, user_id: int) -> UserProfile:
+    await db.execute(
+        insert(UserProfile)
+        .values(user_id=user_id)
+        .on_conflict_do_nothing(index_elements=[UserProfile.user_id])
+    )
+
+    profile = await db.scalars(
+        select(UserProfile).where(UserProfile.user_id == user_id)
+    )
+    return profile.one()
+
+
+async def update_user_profile(
+    db: AsyncSession, profile: UserProfile, data: UserProfileUpdateSchema
+) -> UserProfile:
+    for field, value in data.model_dump(exclude_unset=True).items():
+        setattr(profile, field, value)
+    await db.flush()
+
+    return profile
+
+
+async def get_user_profile_by_user_id(
+    db: AsyncSession, user_id: int
+) -> UserProfile | None:
+    profile = await db.scalar(select(UserProfile).where(UserProfile.user_id == user_id))
+    return profile
 
 
 async def create_activation_token(db: AsyncSession, user_id: int) -> ActivationToken:
