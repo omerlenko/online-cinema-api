@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     STRIPE_CURRENCY: str = "usd"
     STRIPE_WEBHOOK_SECRET: str
 
+    MINIO_ROOT_USER: str
+    MINIO_ROOT_PASSWORD: str
+
     model_config = SettingsConfigDict(env_file=".env")
 
     @property
