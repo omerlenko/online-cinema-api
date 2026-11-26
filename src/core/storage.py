@@ -16,11 +16,15 @@ logger = logging.getLogger(__name__)
 
 
 class StorageNotFoundError(Exception):
-    pass
+    """
+    Raised when the bucket or the object does not exist.
+    """
 
 
 class StorageError(Exception):
-    pass
+    """
+    Raised when MinIO is down, misconfigured or unexpected.
+    """
 
 
 class ObjectStorage:
