@@ -6,6 +6,8 @@ services:
     environment:
       - POSTGRES_HOST=db
       - SMTP_HOST=mailpit
+      - MINIO_ENDPOINT_URL=http://minio:9000
+      - MINIO_BUCKET=avatars
     depends_on:
       db:
         condition: service_healthy

@@ -40,6 +40,8 @@ class Settings(BaseSettings):
 
     MINIO_ROOT_USER: str
     MINIO_ROOT_PASSWORD: str
+    MINIO_ENDPOINT_URL: str = "http://localhost:9000"
+    MINIO_BUCKET: str = "avatars"
 
     model_config = SettingsConfigDict(env_file=".env")
 
