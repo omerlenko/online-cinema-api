@@ -1,10 +1,24 @@
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, BackgroundTasks, Query, Depends, Request
+from fastapi import (
+    APIRouter,
+    HTTPException,
+    BackgroundTasks,
+    Query,
+    Depends,
+    Request,
+    UploadFile,
+)
 from sqlalchemy.exc import IntegrityError
 
+from src.accounts.avatars import (
+    InvalidImageError,
+    MAX_UPLOAD_MEGABYTES,
+    MAX_UPLOAD_BYTES,
+)
 from src.accounts.dependencies import CurrentUserDep, AdminUserDep
+from src.accounts.service import handle_avatar_upload
 from src.core.pagination import PaginationDep
 from src.core.rate_limit import limiter, LOGIN_RATE_LIMIT, EMAIL_RATE_LIMIT
 from src.core.schemas import ErrorResponseSchema, Page, MessageResponseSchema
@@ -39,6 +53,7 @@ from src.core.security import (
     generate_token,
     hash_token,
 )
+from src.core.storage import ObjectStorageDep, StorageError
 from src.database.session import DbDep
 
 router = APIRouter()
@@ -363,6 +378,63 @@ async def update_user_profile(
     profile = await crud.update_user_profile(db=db, profile=profile, data=profile_data)
 
     await db.commit()
+    return UserProfileDetailSchema.model_validate(profile)
+
+
+@router.put(
+    "/me/profile/avatar",
+    summary="Upload your avatar",
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        413: {
+            "model": ErrorResponseSchema,
+            "description": f"File exceeds the {MAX_UPLOAD_MEGABYTES} MB limit.",
+        },
+        422: {
+            "model": ErrorResponseSchema,
+            "description": "The file is not an image, "
+            "has an unsupported format or dimensions, or is damaged.",
+        },
+        503: {
+            "model": ErrorResponseSchema,
+            "description": "Storage service is unavailable.",
+        },
+    },
+)
+async def upload_avatar(
+    db: DbDep, file: UploadFile, current_user: CurrentUserDep, storage: ObjectStorageDep
+) -> UserProfileDetailSchema:
+    """
+    Upload an avatar for your profile, replacing the previous one.
+
+    Send the image as a `file` form field. Accepted formats are JPEG, PNG and WebP,
+    up to 10 MB and 4096x4096 pixels.
+
+    The image is cropped to a centred square and resized to 512x512 pixels.
+    Its metadata, such as the location where a photo was taken, is removed.
+    """
+    image_data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(image_data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413, detail=f"File exceeds the {MAX_UPLOAD_MEGABYTES} MB limit."
+        )
+
+    try:
+        profile = await handle_avatar_upload(
+            db=db, user_id=current_user.id, data=image_data, storage=storage
+        )
+    except InvalidImageError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except StorageError:
+        raise HTTPException(status_code=503, detail="Storage service unavailable")
+
     return UserProfileDetailSchema.model_validate(profile)
 
 

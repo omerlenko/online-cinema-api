@@ -117,16 +117,20 @@ async def create_user(
     return user
 
 
-async def get_or_create_user_profile(db: AsyncSession, user_id: int) -> UserProfile:
+async def get_or_create_user_profile(
+    db: AsyncSession, user_id: int, locked: bool = False
+) -> UserProfile:
     await db.execute(
         insert(UserProfile)
         .values(user_id=user_id)
         .on_conflict_do_nothing(index_elements=[UserProfile.user_id])
     )
 
-    profile = await db.scalars(
-        select(UserProfile).where(UserProfile.user_id == user_id)
-    )
+    stmt = select(UserProfile).where(UserProfile.user_id == user_id)
+    if locked:
+        stmt = stmt.with_for_update()
+    profile = await db.scalars(stmt)
+
     return profile.one()
 
 
