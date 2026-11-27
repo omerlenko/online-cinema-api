@@ -68,7 +68,7 @@ class UserProfile(Base):
     )
     first_name: Mapped[str | None]
     last_name: Mapped[str | None]
-    avatar: Mapped[str | None]
+    avatar: Mapped[str | None] = mapped_column(unique=True)
     gender: Mapped[GenderEnum | None] = mapped_column(Enum(GenderEnum))
     date_of_birth: Mapped[date | None] = mapped_column(Date())
     info: Mapped[str | None]
