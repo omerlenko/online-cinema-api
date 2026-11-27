@@ -12,11 +12,15 @@ from pydantic import (
     AliasPath,
     StringConstraints,
     field_validator,
+    computed_field,
 )
 
 from src.accounts.models import UserGroupEnum, GenderEnum
 from src.accounts.validators import validate_password_complexity
+from src.core.config import get_settings
 from src.core.schemas import SortOrderEnum
+
+settings = get_settings()
 
 Password = Annotated[str, AfterValidator(validate_password_complexity)]
 Email = Annotated[
@@ -94,12 +98,22 @@ class UserProfileUpdateSchema(BaseModel):
 class UserProfileDetailSchema(BaseModel):
     first_name: str | None = None
     last_name: str | None = None
-    avatar: str | None = None
+    avatar: str | None = Field(default=None, exclude=True)
     gender: GenderEnum | None = None
     date_of_birth: date | None = None
     info: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def avatar_url(self) -> str | None:
+        if self.avatar is not None:
+            return (
+                f"{settings.BASE_URL}{settings.API_VERSION_PREFIX}"
+                f"/accounts/avatars/{self.avatar}"
+            )
+        return None
 
 
 class UserSortField(str, Enum):

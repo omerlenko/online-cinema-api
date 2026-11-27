@@ -9,6 +9,7 @@ from fastapi import (
     Depends,
     Request,
     UploadFile,
+    Response,
 )
 from sqlalchemy.exc import IntegrityError
 
@@ -18,7 +19,7 @@ from src.accounts.avatars import (
     MAX_UPLOAD_BYTES,
 )
 from src.accounts.dependencies import CurrentUserDep, AdminUserDep
-from src.accounts.service import handle_avatar_upload
+from src.accounts.service import handle_avatar_upload, handle_avatar_delete
 from src.core.pagination import PaginationDep
 from src.core.rate_limit import limiter, LOGIN_RATE_LIMIT, EMAIL_RATE_LIMIT
 from src.core.schemas import ErrorResponseSchema, Page, MessageResponseSchema
@@ -53,7 +54,7 @@ from src.core.security import (
     generate_token,
     hash_token,
 )
-from src.core.storage import ObjectStorageDep, StorageError
+from src.core.storage import ObjectStorageDep, StorageError, StorageNotFoundError
 from src.database.session import DbDep
 
 router = APIRouter()
@@ -436,6 +437,74 @@ async def upload_avatar(
         raise HTTPException(status_code=503, detail="Storage service unavailable")
 
     return UserProfileDetailSchema.model_validate(profile)
+
+
+@router.get(
+    "/avatars/{key:path}",
+    summary="Get an avatar image",
+    responses={
+        200: {"content": {"image/webp": {}}, "description": "The avatar image."},
+        404: {
+            "model": ErrorResponseSchema,
+            "description": "File is not found.",
+        },
+        503: {
+            "model": ErrorResponseSchema,
+            "description": "Storage service is unavailable.",
+        },
+    },
+    response_class=Response,
+)
+async def serve_avatar(db: DbDep, key: str, storage: ObjectStorageDep) -> Response:
+    """
+    Return an avatar image. Public: no login needed, so the URL can be used directly
+    in an `<img>` tag.
+
+    Use the `avatar_url` from a profile. A replaced or deleted avatar returns 404.
+
+    Each upload gets a new URL, so the image may be cached for a year.
+    """
+    if not await crud.is_avatar_in_use(db=db, key=key):
+        raise HTTPException(status_code=404, detail="File not found")
+
+    try:
+        data = await storage.download(key)
+    except StorageNotFoundError:
+        raise HTTPException(status_code=404, detail="File not found")
+    except StorageError:
+        raise HTTPException(status_code=503, detail="Storage service unavailable")
+
+    return Response(
+        content=data,
+        media_type="image/webp",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
+
+
+@router.delete(
+    "/me/profile/avatar",
+    summary="Delete your avatar",
+    status_code=204,
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+    },
+)
+async def delete_avatar(
+    db: DbDep, current_user: CurrentUserDep, storage: ObjectStorageDep
+) -> None:
+    """
+    Delete your avatar. Your profile's `avatar_url` becomes `null`.
+
+    Deleting when you have no avatar also returns 204 and changes nothing.
+    """
+    await handle_avatar_delete(db=db, user_id=current_user.id, storage=storage)
 
 
 @router.post(

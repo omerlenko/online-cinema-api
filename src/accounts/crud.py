@@ -1,7 +1,7 @@
 from datetime import datetime, timezone, timedelta
 from typing import cast, Any
 
-from sqlalchemy import select, delete, CursorResult, func, Select
+from sqlalchemy import select, delete, CursorResult, func, Select, exists
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
@@ -145,10 +145,17 @@ async def update_user_profile(
 
 
 async def get_user_profile_by_user_id(
-    db: AsyncSession, user_id: int
+    db: AsyncSession, user_id: int, locked: bool = False
 ) -> UserProfile | None:
-    profile = await db.scalar(select(UserProfile).where(UserProfile.user_id == user_id))
+    stmt = select(UserProfile).where(UserProfile.user_id == user_id)
+    if locked:
+        stmt = stmt.with_for_update()
+    profile = await db.scalar(stmt)
     return profile
+
+
+async def is_avatar_in_use(db: AsyncSession, key: str) -> bool:
+    return bool(await db.scalar(select(exists().where(UserProfile.avatar == key))))
 
 
 async def create_activation_token(db: AsyncSession, user_id: int) -> ActivationToken:
