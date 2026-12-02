@@ -21,7 +21,12 @@ from src.accounts.avatars import (
 from src.accounts.dependencies import CurrentUserDep, AdminUserDep
 from src.accounts.service import handle_avatar_upload, handle_avatar_delete
 from src.core.pagination import PaginationDep
-from src.core.rate_limit import limiter, LOGIN_RATE_LIMIT, EMAIL_RATE_LIMIT
+from src.core.rate_limit import (
+    limiter,
+    LOGIN_RATE_LIMIT,
+    EMAIL_RATE_LIMIT,
+    AVATAR_UPLOAD_RATE_LIMIT,
+)
 from src.core.schemas import ErrorResponseSchema, Page, MessageResponseSchema
 from src.core.config import get_settings
 from src.core.mailer import EmailSenderDep
@@ -403,14 +408,23 @@ async def update_user_profile(
             "description": "The file is not an image, "
             "has an unsupported format or dimensions, or is damaged.",
         },
+        429: {
+            "model": ErrorResponseSchema,
+            "description": "Too many upload attempts. Try again later.",
+        },
         503: {
             "model": ErrorResponseSchema,
             "description": "Storage service is unavailable.",
         },
     },
 )
+@limiter.limit(AVATAR_UPLOAD_RATE_LIMIT)
 async def upload_avatar(
-    db: DbDep, file: UploadFile, current_user: CurrentUserDep, storage: ObjectStorageDep
+    db: DbDep,
+    file: UploadFile,
+    current_user: CurrentUserDep,
+    storage: ObjectStorageDep,
+    request: Request,
 ) -> UserProfileDetailSchema:
     """
     Upload an avatar for your profile, replacing the previous one.
@@ -420,6 +434,10 @@ async def upload_avatar(
 
     The image is cropped to a centred square and resized to 512x512 pixels.
     Its metadata, such as the location where a photo was taken, is removed.
+
+    At most 5 avatar upload attempts per minute
+    and 20 per hour from the same IP address.
+    Further attempts return 429 until the limit resets.
     """
     image_data = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(image_data) > MAX_UPLOAD_BYTES:

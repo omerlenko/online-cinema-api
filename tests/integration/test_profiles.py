@@ -560,3 +560,22 @@ async def test_delete_avatar_with_storage_down(
     assert response_profile.json()["avatar_url"] is None
     assert await get_avatar_key(db_session, user.id) is None
     assert key in fake_object_storage.objects
+
+
+async def test_avatar_upload_rate_limiter(
+    client: AsyncClient, create_user: Callable[..., Awaitable[User]]
+):
+    user = await create_user(
+        email="user@example.com", is_active=True, user_group=UserGroupEnum.USER
+    )
+    image_data = make_image()
+
+    for _ in range(5):
+        response = await upload_avatar(client, user, image_data)
+        assert response.status_code == 200, "Expected status code 200 OK"
+
+    response_limit = await upload_avatar(client, user, image_data)
+    assert (
+        response_limit.status_code == 429
+    ), "Expected status code 429 Too Many Requests"
+    assert "Rate limit exceeded" in response_limit.json()["detail"]
