@@ -28,6 +28,10 @@ def process_avatar(data: bytes) -> bytes:
         raise InvalidImageError(
             f"Image dimensions must be at most {MAX_WIDTH}x{MAX_HEIGHT} pixels"
         ) from exc
+    # Pillow raises many exception types for damaged files,
+    # and documents no complete list
+    except Exception as exc:
+        raise InvalidImageError("Image file is damaged") from exc
 
     if source.format not in ALLOWED_FORMATS:
         raise InvalidImageError("Image format must be JPEG, PNG or WebP")
@@ -38,10 +42,10 @@ def process_avatar(data: bytes) -> bytes:
 
     try:
         source.load()
-    except OSError as exc:
+        image = ImageOps.exif_transpose(source)
+    except Exception as exc:
         raise InvalidImageError("Image file is damaged") from exc
 
-    image = ImageOps.exif_transpose(source)
     if image.mode not in ["RGB", "RGBA"]:
         image = image.convert("RGBA")
     image = ImageOps.fit(image, AVATAR_SIZE)
