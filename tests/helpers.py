@@ -1,14 +1,17 @@
+import io
 import json
 import re
 from dataclasses import dataclass
 from typing import Any
 
 import stripe
+from PIL import Image
 from httpx import AsyncClient, Response
 
 from src.accounts.models import User
 from src.core.config import get_settings
 from src.core.security import create_access_token
+from src.core.storage import StorageError, StorageNotFoundError
 from src.payments.gateway import (
     StripeSession,
     CheckoutSessionAlreadyPaidError,
@@ -89,6 +92,42 @@ class FakeStripeGateway:
         self.refunded_payments.append(payment_intent_id)
         if self.already_refunded:
             raise PaymentAlreadyRefundedError()
+
+
+class FakeObjectStorage:
+    def __init__(
+        self,
+        provider_down: bool = False,
+        delete_fails: bool = False,
+    ) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.content_types: dict[str, str] = {}
+        self.provider_down = provider_down
+        self.delete_fails = delete_fails
+
+    async def upload(self, key: str, data: bytes, content_type: str) -> None:
+        if self.provider_down:
+            raise StorageError()
+
+        self.objects[key] = data
+        self.content_types[key] = content_type
+
+    async def download(self, key: str) -> bytes:
+        if self.provider_down:
+            raise StorageError()
+
+        data = self.objects.get(key)
+        if data is None:
+            raise StorageNotFoundError()
+
+        return data
+
+    async def delete(self, key: str) -> None:
+        if self.provider_down or self.delete_fails:
+            raise StorageError()
+
+        self.objects.pop(key, None)
+        self.content_types.pop(key, None)
 
 
 def extract_reset_token_from_email(email_body: str) -> str:
@@ -225,4 +264,24 @@ async def post_signed_webhook(
     )
     return await client.post(
         webhook_url, content=payload, headers={"Stripe-Signature": signature}
+    )
+
+
+def image_to_bytes(image: Image.Image, fmt: str, **save_options: Any) -> bytes:
+    out = io.BytesIO()
+    image.save(out, format=fmt, **save_options)
+    return out.getvalue()
+
+
+def make_image(
+    fmt: str = "PNG", size: tuple[int, int] = (800, 400), mode: str = "RGB"
+) -> bytes:
+    return image_to_bytes(Image.new(mode=mode, size=size), fmt)
+
+
+async def upload_avatar(client: AsyncClient, user: User, data: bytes) -> Response:
+    return await client.put(
+        f"{settings.API_VERSION_PREFIX}/accounts/me/profile/avatar",
+        files={"file": ("avatar.png", data, "image/png")},
+        headers=auth_headers(user),
     )

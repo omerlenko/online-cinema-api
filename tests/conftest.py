@@ -27,6 +27,7 @@ from src.core.security import (
     create_refresh_token,
     hash_token,
 )
+from src.core.storage import get_object_storage
 from src.database.base import Base
 from src.database.session import get_db
 from src.main import app
@@ -41,7 +42,7 @@ from src.movies.models import (
 from src.orders.models import Order, OrderStatusEnum, OrderItem
 from src.payments.gateway import get_stripe_gateway
 from src.payments.models import Payment, PaymentStatusEnum, PaymentItem
-from tests.helpers import FakeEmailSender, FakeStripeGateway
+from tests.helpers import FakeEmailSender, FakeStripeGateway, FakeObjectStorage
 
 settings = get_settings()
 TEST_DB_NAME = f"{settings.POSTGRES_DB}_test"
@@ -412,3 +413,14 @@ def create_payment(db_session: AsyncSession) -> Callable[..., Awaitable[Payment]
         return payment
 
     return _create_payment
+
+
+@pytest.fixture(autouse=True)
+def fake_object_storage(monkeypatch: MonkeyPatch) -> FakeObjectStorage:
+    fake = FakeObjectStorage()
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_object_storage,
+        lambda: fake,
+    )
+    return fake
