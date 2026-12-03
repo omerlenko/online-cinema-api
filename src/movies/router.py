@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.cart.crud import count_carts_with_movie
 from src.core.pagination import PaginationDep
-from src.core.schemas import ErrorResponseSchema, Page
+from src.core.schemas import ErrorResponseSchema, Page, Id
 from src.accounts.dependencies import ModeratorUserDep, CurrentUserDep
 from src.database.session import DbDep
 from src.movies import crud
@@ -125,7 +125,7 @@ async def create_genre(
     },
     tags=["genres"],
 )
-async def delete_genre(db: DbDep, genre_id: int, moderator: ModeratorUserDep) -> None:
+async def delete_genre(db: DbDep, genre_id: Id, moderator: ModeratorUserDep) -> None:
     """
     Delete a genre. Moderator/Admin only.
     """
@@ -164,7 +164,7 @@ async def delete_genre(db: DbDep, genre_id: int, moderator: ModeratorUserDep) ->
     tags=["genres"],
 )
 async def update_genre(
-    db: DbDep, genre_id: int, genre_data: NameCreateSchema, moderator: ModeratorUserDep
+    db: DbDep, genre_id: Id, genre_data: NameCreateSchema, moderator: ModeratorUserDep
 ) -> NameDetailSchema:
     """
     Update a genre. Moderator/Admin only.
@@ -263,7 +263,7 @@ async def create_star(
     },
     tags=["stars"],
 )
-async def delete_star(db: DbDep, star_id: int, moderator: ModeratorUserDep) -> None:
+async def delete_star(db: DbDep, star_id: Id, moderator: ModeratorUserDep) -> None:
     """
     Delete a star. Moderator/Admin only.
     """
@@ -302,7 +302,7 @@ async def delete_star(db: DbDep, star_id: int, moderator: ModeratorUserDep) -> N
     tags=["stars"],
 )
 async def update_star(
-    db: DbDep, star_id: int, star_data: NameCreateSchema, moderator: ModeratorUserDep
+    db: DbDep, star_id: Id, star_data: NameCreateSchema, moderator: ModeratorUserDep
 ) -> NameDetailSchema:
     """
     Update a star. Moderator/Admin only.
@@ -404,7 +404,7 @@ async def create_director(
     tags=["directors"],
 )
 async def delete_director(
-    db: DbDep, director_id: int, moderator: ModeratorUserDep
+    db: DbDep, director_id: Id, moderator: ModeratorUserDep
 ) -> None:
     """
     Delete a director. Moderator/Admin only.
@@ -445,7 +445,7 @@ async def delete_director(
 )
 async def update_director(
     db: DbDep,
-    director_id: int,
+    director_id: Id,
     director_data: NameCreateSchema,
     moderator: ModeratorUserDep,
 ) -> NameDetailSchema:
@@ -557,7 +557,7 @@ async def create_certification(
     tags=["certifications"],
 )
 async def delete_certification(
-    db: DbDep, certification_id: int, moderator: ModeratorUserDep
+    db: DbDep, certification_id: Id, moderator: ModeratorUserDep
 ) -> None:
     """
     Delete a certification. Moderator/Admin only.
@@ -600,7 +600,7 @@ async def delete_certification(
 )
 async def update_certification(
     db: DbDep,
-    certification_id: int,
+    certification_id: Id,
     certification_data: NameCreateSchema,
     moderator: ModeratorUserDep,
 ) -> NameDetailSchema:
@@ -723,7 +723,7 @@ async def list_purchased_movies(
     },
     tags=["movies"],
 )
-async def get_movie_details(db: DbDep, movie_id: int) -> MovieDetailSchema:
+async def get_movie_details(db: DbDep, movie_id: Id) -> MovieDetailSchema:
     """
     Get movie details. Public.
     """
@@ -831,7 +831,7 @@ async def create_movie(
     tags=["movies"],
 )
 async def delete_movie(
-    db: DbDep, movie_id: int, moderator: ModeratorUserDep, force: bool = False
+    db: DbDep, movie_id: Id, moderator: ModeratorUserDep, force: bool = False
 ) -> None:
     """
     Delete a movie. Moderator/Admin only.
@@ -902,7 +902,7 @@ async def delete_movie(
 )
 async def update_movie(
     db: DbDep,
-    movie_id: int,
+    movie_id: Id,
     movie_data: MovieUpdateSchema,
     moderator: ModeratorUserDep,
 ) -> MovieDetailSchema:

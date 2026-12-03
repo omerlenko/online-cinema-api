@@ -3,11 +3,12 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict
 
+from src.core.schemas import Id
 from src.movies.schemas import NameDetailSchema
 
 
 class CartItemCreateSchema(BaseModel):
-    movie_id: int
+    movie_id: Id
 
 
 class CartMovieSchema(BaseModel):

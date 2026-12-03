@@ -2,14 +2,16 @@ from typing import Annotated
 
 from fastapi import Depends, Query, Request
 
-from src.core.schemas import Page
+from src.core.schemas import Page, MAX_INTEGER
 
 
 class Pagination:
     def __init__(
         self,
         request: Request,
-        page: Annotated[int, Query(ge=1, description="Page number")] = 1,
+        page: Annotated[
+            int, Query(ge=1, le=MAX_INTEGER, description="Page number")
+        ] = 1,
         page_size: Annotated[
             int, Query(ge=1, le=100, description="Items per page")
         ] = 20,

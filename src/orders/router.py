@@ -16,7 +16,7 @@ from src.accounts.dependencies import CurrentUserDep, ModeratorUserDep
 from src.cart.crud import get_cart_by_user_id, list_cart_items
 from src.orders import crud
 from src.core.pagination import PaginationDep
-from src.core.schemas import ErrorResponseSchema, Page
+from src.core.schemas import ErrorResponseSchema, Page, Id
 from src.database.session import DbDep
 from src.orders.models import OrderStatusEnum
 from src.payments.gateway import (
@@ -249,7 +249,7 @@ async def list_all_orders(
     },
 )
 async def get_order_details(
-    db: DbDep, order_id: int, current_user: CurrentUserDep
+    db: DbDep, order_id: Id, current_user: CurrentUserDep
 ) -> OrderDetailSchema:
     """
     Get own order details. Another user's order returns 404 Not Found.
@@ -290,7 +290,7 @@ async def get_order_details(
     },
 )
 async def cancel_pending_order(
-    db: DbDep, order_id: int, current_user: CurrentUserDep, gateway: StripeGatewayDep
+    db: DbDep, order_id: Id, current_user: CurrentUserDep, gateway: StripeGatewayDep
 ) -> OrderDetailSchema:
     """
     Cancel an order if its status is `pending`.
@@ -350,7 +350,7 @@ async def cancel_pending_order(
     },
 )
 async def create_checkout_session(
-    db: DbDep, order_id: int, current_user: CurrentUserDep, gateway: StripeGatewayDep
+    db: DbDep, order_id: Id, current_user: CurrentUserDep, gateway: StripeGatewayDep
 ) -> CheckoutResponseSchema:
     """
     Start the payment of one of your pending orders. Send the user to `checkout_url`,

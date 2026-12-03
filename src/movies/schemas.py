@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, Field
 
-from src.core.schemas import SortOrderEnum
+from src.core.schemas import SortOrderEnum, Id, MAX_INTEGER
 
 Name = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
@@ -14,7 +14,7 @@ Name = Annotated[
 Year = Annotated[int, Field(ge=1895, le=2100)]
 Time = Annotated[int, Field(ge=1, le=600)]
 Imdb = Annotated[float, Field(ge=0, le=10)]
-Votes = Annotated[int, Field(ge=0, le=2**31 - 1)]
+Votes = Annotated[int, Field(ge=0, le=MAX_INTEGER)]
 MetaScore = Annotated[float, Field(ge=0, le=100)]
 Price = Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)]
 
@@ -54,10 +54,10 @@ class MovieSeedSchema(MovieBaseSchema):
 
 
 class MovieCreateSchema(MovieBaseSchema):
-    certification_id: int
-    genre_ids: list[int]
-    star_ids: list[int]
-    director_ids: list[int]
+    certification_id: Id
+    genre_ids: list[Id]
+    star_ids: list[Id]
+    director_ids: list[Id]
 
 
 class MovieUpdateSchema(BaseModel):
@@ -71,10 +71,10 @@ class MovieUpdateSchema(BaseModel):
     description: str | None = None
     price: Price | None = None
 
-    certification_id: int | None = None
-    genre_ids: list[int] | None = None
-    star_ids: list[int] | None = None
-    director_ids: list[int] | None = None
+    certification_id: Id | None = None
+    genre_ids: list[Id] | None = None
+    star_ids: list[Id] | None = None
+    director_ids: list[Id] | None = None
 
 
 class MovieDetailSchema(BaseModel):
@@ -128,11 +128,11 @@ class MovieSortField(str, Enum):
 
 
 class MovieQueryParameters(BaseModel):
-    year_from: int | None = Field(default=None, ge=1895)
-    year_to: int | None = Field(default=None, ge=1895)
+    year_from: Year | None = None
+    year_to: Year | None = None
     min_imdb: float | None = Field(default=None, ge=0, le=10)
     min_meta_score: float | None = Field(default=None, ge=0, le=100)
-    genre_id: int | None = None
+    genre_id: Id | None = None
 
     search: (
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None

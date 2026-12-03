@@ -8,7 +8,7 @@ from pydantic import (
     AliasPath,
 )
 
-from src.core.schemas import DateQueryParameters
+from src.core.schemas import DateQueryParameters, Id
 from src.payments.models import PaymentStatusEnum
 
 
@@ -33,14 +33,14 @@ class PaymentDetailSchema(BaseModel):
     created_at: datetime
     status: PaymentStatusEnum
     amount: Decimal
-    order_id: int
+    order_id: Id
     items: list[PaymentItemSchema]
 
     model_config = ConfigDict(from_attributes=True)
 
 
 class AdminPaymentDetailSchema(PaymentDetailSchema):
-    user_id: int
+    user_id: Id
 
 
 class PaymentQueryParameters(DateQueryParameters):
@@ -48,4 +48,4 @@ class PaymentQueryParameters(DateQueryParameters):
 
 
 class AdminPaymentQueryParameters(PaymentQueryParameters):
-    user_id: int | None = None
+    user_id: Id | None = None

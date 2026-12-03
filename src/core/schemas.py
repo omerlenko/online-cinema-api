@@ -1,9 +1,12 @@
 from datetime import date
 from enum import Enum
-from typing import Self
+from typing import Self, Annotated
 
 from fastapi import HTTPException
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, model_validator, Field
+
+MAX_INTEGER = 2_147_483_647
+Id = Annotated[int, Field(ge=1, le=MAX_INTEGER)]
 
 
 class HealthResponseSchema(BaseModel):
