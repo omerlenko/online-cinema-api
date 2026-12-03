@@ -18,6 +18,7 @@ Live API: https://cinema.omerlenko.dev/api/v1/movies (see [Deployment](#deployme
 - User groups (user, moderator, admin) with permission checks
 - Admin endpoints to list users, activate accounts and change groups, and a command to create the first admin
 - Scheduled cleanup of expired tokens with Celery
+- A profile with name, gender, date of birth and a short bio, and an avatar image stored in MinIO
 
 **Movies**
 
@@ -57,6 +58,7 @@ Live API: https://cinema.omerlenko.dev/api/v1/movies (see [Deployment](#deployme
 - **JWT** authentication via **PyJWT**, **Argon2** password hashing via **pwdlib**
 - **Celery** with **Redis** as the broker, and **Celery beat** for scheduled tasks
 - **Stripe** Checkout for payments, via the async **stripe** Python library
+- **MinIO** (S3-compatible object storage) for avatars, via **aioboto3**, and **Pillow** for image processing
 - **Docker** and **Docker Compose**, **Mailpit** for email testing
 - **Poetry** for dependency management
 - **pytest** + **pytest-asyncio** + **pytest-cov** for testing
@@ -76,13 +78,15 @@ cp .env.example .env
 docker compose up --build
 ```
 
-This starts PostgreSQL, Redis and Mailpit, applies database migrations, and starts the API with a Celery worker and
-Celery beat.
+This starts PostgreSQL, Redis, Mailpit and MinIO, applies database migrations, and starts the API with a Celery worker
+and Celery beat.
 
 - API: http://localhost:8000
 - Interactive docs: http://localhost:8000/docs (every endpoint, parameter and error response is documented there)
 - Health check (includes database connectivity): http://localhost:8000/health
 - Mailpit (catches all outgoing emails, e.g. activation links): http://localhost:8025
+- MinIO console (browse stored avatars; log in with `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD` from `.env`):
+  http://localhost:9001
 
 ```bash
 docker compose down                                # stop all services (data is kept)
@@ -98,19 +102,21 @@ docker compose run --rm app alembic current        # run a one-off command in th
 3. `POST /api/v1/accounts/login` to receive an access token and a refresh token.
 4. In the interactive docs, click **Authorize** and paste the access token to call protected endpoints such as
    `GET /api/v1/accounts/me`.
-5. Load the sample catalog (see [Loading sample movies](#loading-sample-movies)) and browse it without logging in,
+5. Fill in your profile with `PATCH /api/v1/accounts/me/profile`, e.g. `{"first_name": "Ada"}`, upload an image with
+   `PUT /api/v1/accounts/me/profile/avatar`, and open the returned `avatar_url` in a browser.
+6. Load the sample catalog (see [Loading sample movies](#loading-sample-movies)) and browse it without logging in,
    e.g. `GET /api/v1/movies?search=nolan&sort_by=imdb&sort_order=desc`.
-6. Logged in, add a movie to your cart with `POST /api/v1/cart/items` and `{"movie_id": 1}`, then view it with
+7. Logged in, add a movie to your cart with `POST /api/v1/cart/items` and `{"movie_id": 1}`, then view it with
    `GET /api/v1/cart`.
-7. Place an order for the movies in your cart with `POST /api/v1/orders`, then see it with `GET /api/v1/orders`.
-8. To pay, set `STRIPE_SECRET_KEY` in `.env` to a test-mode key from your Stripe dashboard (it starts with
+8. Place an order for the movies in your cart with `POST /api/v1/orders`, then see it with `GET /api/v1/orders`.
+9. To pay, set `STRIPE_SECRET_KEY` in `.env` to a test-mode key from your Stripe dashboard (it starts with
    `sk_test_`), then run `docker compose up -d` so the containers pick it up. Call
    `POST /api/v1/orders/{order_id}/checkout`, open the returned `checkout_url`, and pay with the test card
    `4242 4242 4242 4242`, any future expiry date and any CVC. No real money is charged.
-9. To have the payment confirmed, forward Stripe's events to your API with the
-   [Stripe CLI](https://docs.stripe.com/stripe-cli) (see [Payment confirmation](#payment-confirmation)). The order
-   then shows as `paid`, `GET /api/v1/movies/purchased` lists its movies, and `GET /api/v1/payments` shows the
-   payment.
+10. To have the payment confirmed, forward Stripe's events to your API with the
+    [Stripe CLI](https://docs.stripe.com/stripe-cli) (see [Payment confirmation](#payment-confirmation)). The order
+    then shows as `paid`, `GET /api/v1/movies/purchased` lists its movies, and `GET /api/v1/payments` shows the
+    payment.
 
 ## Accounts and Security
 
@@ -128,12 +134,14 @@ docker compose run --rm app alembic current        # run a one-off command in th
 - **No email enumeration** on resend activation, forgot password and login: they respond the same way whether or not
   the email is registered. Registration does return 409 for a taken email, which is accepted for usability.
 - **Inactive accounts** cannot log in, refresh, or use existing access tokens.
-- **Rate limits** on login and on the endpoints that send email (see [Rate limiting](#rate-limiting)).
+- **Rate limits** on login, on the endpoints that send email, and on avatar upload (see
+  [Rate limiting](#rate-limiting)).
 
 ### Rate limiting
 
-Rate limits slow down password guessing and stop the API from being used to send mass email to other people's
-addresses. Each limit counts requests per client IP address, and a request over the limit gets 429.
+Rate limits slow down password guessing, stop the API from being used to send mass email to other people's
+addresses, and keep image processing from overloading the server. Each limit counts requests per client IP address,
+and a request over the limit gets 429.
 
 | Endpoint                                  | Limit per IP address         |
 |-------------------------------------------|------------------------------|
@@ -141,6 +149,7 @@ addresses. Each limit counts requests per client IP address, and a request over 
 | `POST /api/v1/accounts/register`          | 3 per minute and 10 per hour |
 | `POST /api/v1/accounts/resend-activation` | 3 per minute and 10 per hour |
 | `POST /api/v1/accounts/forgot-password`   | 3 per minute and 10 per hour |
+| `PUT /api/v1/accounts/me/profile/avatar`  | 5 per minute and 20 per hour |
 
 Each endpoint counts separately. The limits are set in `src/core/rate_limit.py`, and tests clear the counters before
 each test.
@@ -174,6 +183,38 @@ docker compose exec app python -m src.accounts.create_admin admin@example.com
 
 The command asks for the password at a hidden prompt, so it does not end up in shell history, and applies the same
 rules as registration. Locally, use `poetry run python -m src.accounts.create_admin admin@example.com`.
+
+## Profiles and Avatars
+
+| Endpoint                                    | Effect                                                       |
+|---------------------------------------------|--------------------------------------------------------------|
+| `GET /api/v1/accounts/me/profile`           | Shows your profile                                           |
+| `PATCH /api/v1/accounts/me/profile`         | Changes the fields you send                                  |
+| `PUT /api/v1/accounts/me/profile/avatar`    | Uploads an avatar, replacing the previous one                |
+| `DELETE /api/v1/accounts/me/profile/avatar` | Removes your avatar                                          |
+| `GET /api/v1/accounts/avatars/{key}`        | Public: returns an avatar image (the profile's `avatar_url`) |
+
+- A profile holds a first and last name, gender (`male` or `female`), date of birth and a short bio, all optional. It
+  is created on the first change; until then every field is `null`.
+- `PATCH` changes only the fields that are sent, and `null` clears a field. Empty strings are rejected, names can be up
+  to 100 characters and the bio up to 255, and the date of birth must be between 1925-01-01 and today.
+- **Avatars** can be JPEG, PNG or WebP, up to 10 MB and 4096×4096 pixels. The format is read from the file's content,
+  not its name or the type the client sends. Other formats and damaged files get 422 with a specific message, and
+  larger files 413.
+- **Every image is processed**: turned upright using its EXIF orientation, cropped to a centred square, resized to
+  512×512 and saved as WebP. Its metadata, such as the location where a photo was taken, is removed. The processing
+  runs in a worker thread, so other requests are not blocked meanwhile.
+- **Damaged files get 422, not 500.** Pillow raises many kinds of errors for broken images, so any error while reading
+  an upload counts as a damaged file. This was checked against about 41,000 truncated and corrupted images.
+- **Files live in MinIO**, an S3-compatible object store, in the `avatars` bucket, which is created on the first
+  upload. The database keeps only each image's key, such as `12/3f9a….webp`, and every upload gets a new random key.
+- **`avatar_url` is public**, so it works in an `<img>` tag without a login. Keys contain 32 random characters, so
+  avatars cannot be guessed or listed. Only keys that a profile currently uses are served, so a replaced or deleted
+  avatar returns 404 at once. The image behind a key never changes, so browsers may cache it for a year.
+- **The order of steps keeps the profile and storage consistent.** A new image is stored first, then the profile is
+  updated with its row locked, and only then is the old image deleted. If MinIO is down, the request gets 503 and
+  nothing changes. If only deleting the old image fails, the request still succeeds and the leftover file is logged.
+- Tests replace MinIO with an in-memory fake. The real storage client was checked by hand against MinIO.
 
 ## Movies
 
@@ -413,6 +454,9 @@ sets it to `False`, so the docs are open in local development.
   Moving email to Celery would add retries.
 - **SSH is open to the internet**, because GitHub's runners have no fixed IP address. Login works with keys only.
 - **Deploys cause a few seconds of downtime**, and a failed deploy is not rolled back automatically.
+- **MinIO's free edition is no longer maintained or published as an image**, so the project uses Chainguard's rebuilt
+  image, pinned to one build by its digest. Updating it is a manual change.
+- **The server has 1 GB of memory.** It relies on swap, so the first request after a quiet period can be slower.
 
 **Accounts**
 
@@ -425,6 +469,11 @@ sets it to `False`, so the docs are open in local development.
   attacker with many addresses gets around it.
 - **Activation tokens appear in the server's access logs**, because the activation link is a `GET` opened from an
   email. They work once and expire after 24 hours.
+
+**Profiles and avatars**
+
+- **Avatars are visible to anyone who has the URL.** The URLs cannot be guessed, but there is no privacy setting.
+- **A file whose deletion failed stays in storage.** It is logged, but nothing removes it later.
 
 **Movies, cart, orders and payments**
 
@@ -475,8 +524,13 @@ All settings are read from environment variables, loaded from `.env` both locall
 | `STRIPE_SECRET_KEY`                      | Stripe secret key (required, test mode)         | —                       |
 | `STRIPE_WEBHOOK_SECRET`                  | Verifies Stripe's webhooks (required)           | —                       |
 | `STRIPE_CURRENCY`                        | Currency of payments                            | `usd`                   |
+| `MINIO_ROOT_USER`                        | MinIO user, also used by the API (required)     | —                       |
+| `MINIO_ROOT_PASSWORD`                    | MinIO password, 8+ chars (required)             | —                       |
+| `MINIO_ENDPOINT_URL`                     | Address of MinIO's S3 API                       | `http://localhost:9000` |
+| `MINIO_BUCKET`                           | Bucket that stores the avatars                  | `avatars`               |
 
-In Docker Compose, the containers override the hosts to point at the other services (`db`, `mailpit`, `redis`).
+In Docker Compose, the containers override the hosts to point at the other services (`db`, `mailpit`, `redis`), and the
+API reaches MinIO at `http://minio:9000`.
 
 Generate a real `JWT_SECRET_KEY` with:
 
@@ -492,7 +546,7 @@ Runs the API on your machine, with only the infrastructure in Docker. Requires P
 ```bash
 poetry install
 cp .env.example .env
-docker compose up -d db mailpit
+docker compose up -d db mailpit minio
 poetry run alembic upgrade head
 poetry run uvicorn src.main:app --reload
 ```
@@ -510,7 +564,8 @@ poetry run mypy .                                                     # type che
 ```
 
 Tests need PostgreSQL running (`docker compose up -d db`). They create a separate `<POSTGRES_DB>_test` database, roll
-back every test's transaction, and capture emails with a fake sender.
+back every test's transaction, capture emails with a fake sender, and keep uploaded files in an in-memory fake, so
+they need neither Mailpit nor MinIO.
 
 ## Deployment
 
@@ -532,12 +587,16 @@ Each stage runs only if the previous one passed. Pull requests run the first two
 - The domain `cinema.omerlenko.dev` points at the server's fixed IP address with a DNS `A` record.
 - Only [Caddy](https://caddyserver.com) is public, on ports 80 and 443. It gets a Let's Encrypt certificate for the
   domain and renews it by itself, redirects HTTP to HTTPS, and forwards requests to the API over the internal Docker
-  network. Its certificates are kept in a named volume, so redeploys reuse them.
+  network. Its certificates are kept in a named volume, so redeploys reuse them. It rejects requests larger than
+  12 MB with 413 and an empty body, so oversized uploads never reach the API. Uploads between the API's 10 MB limit
+  and 12 MB get the API's own 413 with a JSON message.
 - The API has no published port, so it can only be reached through Caddy. That is why it can trust the
   `X-Forwarded-For` header Caddy adds (`FORWARDED_ALLOW_IPS=*`), which gives logs and rate limits the visitor's real
   IP address.
 - PostgreSQL and Redis have no published ports, and Mailpit's web UI listens only on `127.0.0.1`, because it shows
   every activation and password reset email.
+- MinIO's S3 API has no published port either, so only the API reaches it, over the internal network. Its files are
+  kept in a named volume, and its console listens only on `127.0.0.1`.
 - Stripe sends payment and refund confirmations to `https://cinema.omerlenko.dev/api/v1/payments/webhook`,
   registered in the Stripe dashboard for `checkout.session.completed` and `charge.refunded`. Its signing secret is the
   server's `STRIPE_WEBHOOK_SECRET`.
@@ -546,7 +605,8 @@ Each stage runs only if the previous one passed. Pull requests run the first two
   repository. GitHub Secrets hold only what the pipeline needs to reach the server. A new required setting must be
   added to this file before the code that needs it is deployed, or the containers will not start.
 
-To read emails on the server, open an SSH tunnel and visit http://localhost:8025:
+To read emails on the server, open an SSH tunnel and visit http://localhost:8025. Add `-L 9001:localhost:9001` to the
+same command to browse the stored avatars at http://localhost:9001:
 
 ```bash
 ssh -L 8025:localhost:8025 ubuntu@<server-ip>
@@ -564,9 +624,10 @@ This changes the code only. Migrations are not reversed, so the older version mu
 
 ```
 src/
-├── accounts/       # registration, authentication, user groups, admin command, token cleanup task
+├── accounts/       # registration, authentication, user groups, profiles and avatars, admin command, token
+│                   # cleanup task
 ├── cart/           # shopping cart
-├── core/           # settings, security (hashing, JWT), email sending, pagination, shared schemas
+├── core/           # settings, security (hashing, JWT), email sending, file storage, pagination, shared schemas
 ├── database/       # engine, sessions, declarative base
 ├── movies/         # movie catalog and sample data command
 ├── orders/         # orders and order history

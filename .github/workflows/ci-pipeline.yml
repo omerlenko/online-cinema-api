@@ -17,6 +17,8 @@ env:
   JWT_SECRET_KEY: ci-only-not-a-real-secret-123456
   STRIPE_SECRET_KEY: ci-only-not-a-real-secret-123456
   STRIPE_WEBHOOK_SECRET: ci-only-not-a-real-secret-123456
+  MINIO_ROOT_USER: ci_user
+  MINIO_ROOT_PASSWORD: ci_password
 
   IMAGE_NAME: ghcr.io/omerlenko/online-cinema-api
 

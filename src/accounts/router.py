@@ -1,12 +1,32 @@
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, BackgroundTasks, Query, Depends, Request
+from fastapi import (
+    APIRouter,
+    HTTPException,
+    BackgroundTasks,
+    Query,
+    Depends,
+    Request,
+    UploadFile,
+    Response,
+)
 from sqlalchemy.exc import IntegrityError
 
+from src.accounts.avatars import (
+    InvalidImageError,
+    MAX_UPLOAD_MEGABYTES,
+    MAX_UPLOAD_BYTES,
+)
 from src.accounts.dependencies import CurrentUserDep, AdminUserDep
+from src.accounts.service import handle_avatar_upload, handle_avatar_delete
 from src.core.pagination import PaginationDep
-from src.core.rate_limit import limiter, LOGIN_RATE_LIMIT, EMAIL_RATE_LIMIT
+from src.core.rate_limit import (
+    limiter,
+    LOGIN_RATE_LIMIT,
+    EMAIL_RATE_LIMIT,
+    AVATAR_UPLOAD_RATE_LIMIT,
+)
 from src.core.schemas import ErrorResponseSchema, Page, MessageResponseSchema
 from src.core.config import get_settings
 from src.core.mailer import EmailSenderDep
@@ -26,6 +46,8 @@ from src.accounts.schemas import (
     ResetPasswordRequestSchema,
     ChangeGroupRequestSchema,
     UserQueryParameters,
+    UserProfileDetailSchema,
+    UserProfileUpdateSchema,
 )
 from src.core.security import (
     verify_hashed_password,
@@ -37,6 +59,7 @@ from src.core.security import (
     generate_token,
     hash_token,
 )
+from src.core.storage import ObjectStorageDep, StorageError, StorageNotFoundError
 from src.database.session import DbDep
 
 router = APIRouter()
@@ -298,6 +321,208 @@ async def get_current_user_detail(
     and whether the account is active.
     """
     return UserDetailResponseSchema.model_validate(current_user)
+
+
+@router.get(
+    "/me/profile",
+    summary="Get your profile",
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+    },
+)
+async def get_user_profile(
+    db: DbDep,
+    current_user: CurrentUserDep,
+) -> UserProfileDetailSchema:
+    """
+    Return current user profile details, including first name,
+    last name, avatar, gender, date of birth and short bio.
+
+    If profile was never filled out, all fields are returned as `null`.
+    """
+    profile = await crud.get_user_profile_by_user_id(db=db, user_id=current_user.id)
+    if profile is None:
+        return UserProfileDetailSchema()
+
+    return UserProfileDetailSchema.model_validate(profile)
+
+
+@router.patch(
+    "/me/profile",
+    summary="Update your profile",
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+    },
+)
+async def update_user_profile(
+    db: DbDep,
+    profile_data: UserProfileUpdateSchema,
+    current_user: CurrentUserDep,
+) -> UserProfileDetailSchema:
+    """
+    Update current user profile details, such as first name,
+    last name, gender, date of birth and short bio.
+
+    If the field was not included, it stays unchanged.
+    A field can't be an empty string. Explicit `null` clears the field.
+    """
+    profile = await crud.get_or_create_user_profile(db=db, user_id=current_user.id)
+    profile = await crud.update_user_profile(db=db, profile=profile, data=profile_data)
+
+    await db.commit()
+    return UserProfileDetailSchema.model_validate(profile)
+
+
+@router.put(
+    "/me/profile/avatar",
+    summary="Upload your avatar",
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        413: {
+            "model": ErrorResponseSchema,
+            "description": f"File exceeds the {MAX_UPLOAD_MEGABYTES} MB limit.",
+        },
+        422: {
+            "model": ErrorResponseSchema,
+            "description": "The file is not an image, "
+            "has an unsupported format or dimensions, or is damaged.",
+        },
+        429: {
+            "model": ErrorResponseSchema,
+            "description": "Too many upload attempts. Try again later.",
+        },
+        503: {
+            "model": ErrorResponseSchema,
+            "description": "Storage service is unavailable.",
+        },
+    },
+)
+@limiter.limit(AVATAR_UPLOAD_RATE_LIMIT)
+async def upload_avatar(
+    db: DbDep,
+    file: UploadFile,
+    current_user: CurrentUserDep,
+    storage: ObjectStorageDep,
+    request: Request,
+) -> UserProfileDetailSchema:
+    """
+    Upload an avatar for your profile, replacing the previous one.
+
+    Send the image as a `file` form field. Accepted formats are JPEG, PNG and WebP,
+    up to 10 MB and 4096x4096 pixels.
+
+    The image is cropped to a centred square and resized to 512x512 pixels.
+    Its metadata, such as the location where a photo was taken, is removed.
+
+    At most 5 avatar upload attempts per minute
+    and 20 per hour from the same IP address.
+    Further attempts return 429 until the limit resets.
+    """
+    image_data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(image_data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413, detail=f"File exceeds the {MAX_UPLOAD_MEGABYTES} MB limit."
+        )
+
+    try:
+        profile = await handle_avatar_upload(
+            db=db, user_id=current_user.id, data=image_data, storage=storage
+        )
+    except InvalidImageError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except StorageError:
+        raise HTTPException(status_code=503, detail="Storage service unavailable")
+
+    return UserProfileDetailSchema.model_validate(profile)
+
+
+@router.get(
+    "/avatars/{key:path}",
+    summary="Get an avatar image",
+    responses={
+        200: {"content": {"image/webp": {}}, "description": "The avatar image."},
+        404: {
+            "model": ErrorResponseSchema,
+            "description": "File is not found.",
+        },
+        503: {
+            "model": ErrorResponseSchema,
+            "description": "Storage service is unavailable.",
+        },
+    },
+    response_class=Response,
+)
+async def serve_avatar(db: DbDep, key: str, storage: ObjectStorageDep) -> Response:
+    """
+    Return an avatar image. Public: no login needed, so the URL can be used directly
+    in an `<img>` tag.
+
+    Use the `avatar_url` from a profile. A replaced or deleted avatar returns 404.
+
+    Each upload gets a new URL, so the image may be cached for a year.
+    """
+    if not await crud.is_avatar_in_use(db=db, key=key):
+        raise HTTPException(status_code=404, detail="File not found")
+
+    try:
+        data = await storage.download(key)
+    except StorageNotFoundError:
+        raise HTTPException(status_code=404, detail="File not found")
+    except StorageError:
+        raise HTTPException(status_code=503, detail="Storage service unavailable")
+
+    return Response(
+        content=data,
+        media_type="image/webp",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
+
+
+@router.delete(
+    "/me/profile/avatar",
+    summary="Delete your avatar",
+    status_code=204,
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+    },
+)
+async def delete_avatar(
+    db: DbDep, current_user: CurrentUserDep, storage: ObjectStorageDep
+) -> None:
+    """
+    Delete your avatar. Your profile's `avatar_url` becomes `null`.
+
+    Deleting when you have no avatar also returns 204 and changes nothing.
+    """
+    await handle_avatar_delete(db=db, user_id=current_user.id, storage=storage)
 
 
 @router.post(
