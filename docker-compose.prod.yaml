@@ -7,9 +7,12 @@ services:
       - POSTGRES_HOST=db
       - SMTP_HOST=mailpit
       - FORWARDED_ALLOW_IPS=*
+      - MINIO_ENDPOINT_URL=http://minio:9000
     depends_on:
       db:
         condition: service_healthy
+      minio:
+        condition: service_started
     restart: unless-stopped
 
   caddy:
@@ -39,6 +42,18 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+    restart: unless-stopped
+
+  minio:
+    image: cgr.dev/chainguard/minio:latest@sha256:f6243be11aaaa2fe654d260558e2b3fcef50135e78a3abfd0db802b13444f059
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio_data:/data
+    ports:
+      - "127.0.0.1:9001:9001"
+    command: server /data --console-address ":9001"
     restart: unless-stopped
 
   redis:
@@ -98,3 +113,4 @@ volumes:
     driver: local
   caddy_data:
   caddy_config:
+  minio_data:

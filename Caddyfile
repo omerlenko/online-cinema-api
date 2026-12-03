@@ -1,3 +1,6 @@
 cinema.omerlenko.dev {
     reverse_proxy app:8000
+    request_body {
+        max_size 12MB
+    }
 }
