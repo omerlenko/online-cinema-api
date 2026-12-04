@@ -30,6 +30,12 @@ from src.movies.schemas import (
     MovieQueryParameters,
     GenreWithCountSchema,
     MovieListItemSchema,
+    MovieReactionRequestSchema,
+    MovieReactionResponseSchema,
+    MovieReactionStatsSchema,
+    MovieRatingResponseSchema,
+    MovieRatingStatsSchema,
+    MovieRatingRequestSchema,
 )
 from src.orders.crud import count_orders_with_movie
 
@@ -961,3 +967,248 @@ async def update_movie(
     await db.commit()
 
     return MovieDetailSchema.model_validate(movie)
+
+
+@router.get(
+    "/{movie_id}/reaction",
+    summary="Get your reaction to a movie",
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        404: {"model": ErrorResponseSchema, "description": "Movie not found."},
+    },
+    tags=["movies"],
+)
+async def get_movie_reaction(
+    db: DbDep,
+    movie_id: Id,
+    current_user: CurrentUserDep,
+) -> MovieReactionResponseSchema:
+    """
+    Get your reaction to the movie (`like` or `dislike`).
+
+    Returns `null` if you haven't reacted yet.
+    """
+    if not await crud.movie_exists(db=db, movie_id=movie_id):
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    movie_reaction = await crud.get_movie_reaction(
+        db=db,
+        movie_id=movie_id,
+        user_id=current_user.id,
+    )
+    if movie_reaction is None:
+        return MovieReactionResponseSchema()
+
+    return MovieReactionResponseSchema.model_validate(movie_reaction)
+
+
+@router.put(
+    "/{movie_id}/reaction",
+    summary="Like or dislike a movie",
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        404: {"model": ErrorResponseSchema, "description": "Movie not found."},
+    },
+    tags=["movies"],
+)
+async def set_movie_reaction(
+    db: DbDep,
+    movie_id: Id,
+    reaction_data: MovieReactionRequestSchema,
+    current_user: CurrentUserDep,
+) -> MovieReactionStatsSchema:
+    """
+    Set your reaction to the movie (`like` or `dislike`).
+
+    The value replaces your previous reaction for this movie.
+
+    New movie totals for likes and dislikes are returned in the response.
+    """
+    if not await crud.movie_exists(db=db, movie_id=movie_id):
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    await crud.set_movie_reaction(
+        db=db,
+        movie_id=movie_id,
+        user_id=current_user.id,
+        reaction=reaction_data.reaction,
+    )
+
+    num_likes, num_dislikes = await crud.get_movie_reaction_stats(
+        db=db, movie_id=movie_id
+    )
+    await db.commit()
+
+    return MovieReactionStatsSchema(likes=num_likes, dislikes=num_dislikes)
+
+
+@router.delete(
+    "/{movie_id}/reaction",
+    summary="Remove your reaction to a movie",
+    status_code=204,
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        404: {"model": ErrorResponseSchema, "description": "Movie not found."},
+    },
+    tags=["movies"],
+)
+async def remove_movie_reaction(
+    db: DbDep,
+    movie_id: Id,
+    current_user: CurrentUserDep,
+) -> None:
+    """
+    Remove your reaction to the movie.
+
+    Also returns 204 when you had no reaction.
+    """
+    if not await crud.movie_exists(db=db, movie_id=movie_id):
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    await crud.delete_movie_reaction(db=db, movie_id=movie_id, user_id=current_user.id)
+    await db.commit()
+
+
+@router.get(
+    "/{movie_id}/rating",
+    summary="Get your rating of a movie",
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        404: {"model": ErrorResponseSchema, "description": "Movie not found."},
+    },
+    tags=["movies"],
+)
+async def get_movie_rating(
+    db: DbDep,
+    movie_id: Id,
+    current_user: CurrentUserDep,
+) -> MovieRatingResponseSchema:
+    """
+    Get your rating of the movie (score from 1 to 10).
+
+    Returns `null` if you haven't rated it yet.
+    """
+    if not await crud.movie_exists(db=db, movie_id=movie_id):
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    movie_rating = await crud.get_movie_rating(
+        db=db,
+        movie_id=movie_id,
+        user_id=current_user.id,
+    )
+    if movie_rating is None:
+        return MovieRatingResponseSchema()
+
+    return MovieRatingResponseSchema.model_validate(movie_rating)
+
+
+@router.put(
+    "/{movie_id}/rating",
+    summary="Rate a movie",
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        404: {"model": ErrorResponseSchema, "description": "Movie not found."},
+    },
+    tags=["movies"],
+)
+async def set_movie_rating(
+    db: DbDep,
+    movie_id: Id,
+    rating_data: MovieRatingRequestSchema,
+    current_user: CurrentUserDep,
+) -> MovieRatingStatsSchema:
+    """
+    Rate the movie (score from 1 to 10).
+
+    The value replaces your previous rating for this movie.
+
+    New average score and rating count for the movie
+    are returned in the response.
+    """
+    if not await crud.movie_exists(db=db, movie_id=movie_id):
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    await crud.set_movie_rating(
+        db=db,
+        movie_id=movie_id,
+        user_id=current_user.id,
+        score=rating_data.score,
+    )
+
+    average_rating, rating_count = await crud.get_movie_rating_stats(
+        db=db, movie_id=movie_id
+    )
+    await db.commit()
+
+    return MovieRatingStatsSchema(
+        average_rating=average_rating, rating_count=rating_count
+    )
+
+
+@router.delete(
+    "/{movie_id}/rating",
+    summary="Remove your rating of a movie",
+    status_code=204,
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        404: {"model": ErrorResponseSchema, "description": "Movie not found."},
+    },
+    tags=["movies"],
+)
+async def remove_movie_rating(
+    db: DbDep,
+    movie_id: Id,
+    current_user: CurrentUserDep,
+) -> None:
+    """
+    Remove your rating of the movie.
+
+    Also returns 204 when you had no rating.
+    """
+    if not await crud.movie_exists(db=db, movie_id=movie_id):
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    await crud.delete_movie_rating(db=db, movie_id=movie_id, user_id=current_user.id)
+    await db.commit()

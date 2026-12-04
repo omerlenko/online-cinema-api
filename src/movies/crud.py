@@ -1,4 +1,5 @@
-from sqlalchemy import select, func, exists, Column, Select, or_
+from sqlalchemy import select, func, exists, Column, Select, or_, delete, Float
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, selectinload, joinedload
 
@@ -12,6 +13,9 @@ from src.movies.models import (
     Star,
     Director,
     movie_genres,
+    ReactionEnum,
+    MovieReaction,
+    MovieRating,
 )
 from src.movies.schemas import (
     NameCreateSchema,
@@ -240,3 +244,92 @@ async def update_movie(
     await db.flush()
 
     return movie
+
+
+async def movie_exists(db: AsyncSession, movie_id: int) -> bool:
+    return bool(await db.scalar(select(exists().where(Movie.id == movie_id))))
+
+
+async def get_movie_reaction(
+    db: AsyncSession, movie_id: int, user_id: int
+) -> MovieReaction | None:
+    movie_reaction = await db.scalar(
+        select(MovieReaction).where(
+            MovieReaction.movie_id == movie_id, MovieReaction.user_id == user_id
+        )
+    )
+    return movie_reaction
+
+
+async def set_movie_reaction(
+    db: AsyncSession, movie_id: int, user_id: int, reaction: ReactionEnum
+) -> None:
+    stmt = insert(MovieReaction).values(
+        movie_id=movie_id, user_id=user_id, reaction=reaction
+    )
+    stmt = stmt.on_conflict_do_update(
+        index_elements=[MovieReaction.movie_id, MovieReaction.user_id],
+        set_={"reaction": stmt.excluded.reaction},
+    )
+    await db.execute(stmt)
+
+
+async def get_movie_reaction_stats(db: AsyncSession, movie_id: int) -> tuple[int, int]:
+    stmt = select(
+        func.count().filter(MovieReaction.reaction == ReactionEnum.LIKE),
+        func.count().filter(MovieReaction.reaction == ReactionEnum.DISLIKE),
+    ).where(MovieReaction.movie_id == movie_id)
+
+    result = await db.execute(stmt)
+    num_likes, num_dislikes = result.one()
+
+    return num_likes, num_dislikes
+
+
+async def delete_movie_reaction(db: AsyncSession, movie_id: int, user_id: int) -> None:
+    await db.execute(
+        delete(MovieReaction).where(
+            MovieReaction.movie_id == movie_id, MovieReaction.user_id == user_id
+        )
+    )
+
+
+async def get_movie_rating(
+    db: AsyncSession, movie_id: int, user_id: int
+) -> MovieRating | None:
+    movie_rating = await db.scalar(
+        select(MovieRating).where(
+            MovieRating.movie_id == movie_id, MovieRating.user_id == user_id
+        )
+    )
+    return movie_rating
+
+
+async def set_movie_rating(
+    db: AsyncSession, movie_id: int, user_id: int, score: int
+) -> None:
+    stmt = insert(MovieRating).values(movie_id=movie_id, user_id=user_id, score=score)
+    stmt = stmt.on_conflict_do_update(
+        index_elements=[MovieRating.movie_id, MovieRating.user_id],
+        set_={"score": stmt.excluded.score},
+    )
+    await db.execute(stmt)
+
+
+async def delete_movie_rating(db: AsyncSession, movie_id: int, user_id: int) -> None:
+    await db.execute(
+        delete(MovieRating).where(
+            MovieRating.movie_id == movie_id, MovieRating.user_id == user_id
+        )
+    )
+
+
+async def get_movie_rating_stats(
+    db: AsyncSession, movie_id: int
+) -> tuple[float | None, int]:
+    stmt = select(
+        func.round(func.avg(MovieRating.score), 1).cast(Float), func.count()
+    ).where(MovieRating.movie_id == movie_id)
+    result = await db.execute(stmt)
+    average, count = result.one()
+    return average, count
