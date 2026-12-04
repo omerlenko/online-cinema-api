@@ -1,7 +1,17 @@
+import enum
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import ForeignKey, Text, DECIMAL, Table, Column, UniqueConstraint
+from sqlalchemy import (
+    ForeignKey,
+    Text,
+    DECIMAL,
+    Table,
+    Column,
+    UniqueConstraint,
+    Enum,
+    CheckConstraint,
+)
 from sqlalchemy.orm import mapped_column, Mapped, relationship
 
 from src.database.base import Base
@@ -26,6 +36,11 @@ movie_directors = Table(
         "director_id", ForeignKey("directors.id", ondelete="RESTRICT"), primary_key=True
     ),
 )
+
+
+class ReactionEnum(str, enum.Enum):
+    LIKE = "like"
+    DISLIKE = "dislike"
 
 
 class UniqueNameBase(Base):
@@ -102,3 +117,28 @@ class Movie(Base):
     __table_args__ = (
         UniqueConstraint("name", "year", "time", name="uq_movies_name_year_time"),
     )
+
+
+class MovieUserBase(Base):
+    __abstract__ = True
+
+    movie_id: Mapped[int] = mapped_column(
+        ForeignKey("movies.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class MovieReaction(MovieUserBase):
+    __tablename__ = "movie_reactions"
+
+    reaction: Mapped[ReactionEnum] = mapped_column(Enum(ReactionEnum))
+
+
+class MovieRating(MovieUserBase):
+    __tablename__ = "movie_ratings"
+
+    score: Mapped[int]
+
+    __table_args__ = (CheckConstraint("score BETWEEN 1 AND 10", name="score_range"),)
