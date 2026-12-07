@@ -1,7 +1,7 @@
 from sqlalchemy import select, func, exists, Column, Select, or_, delete, Float
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import InstrumentedAttribute, selectinload, joinedload
+from sqlalchemy.orm import InstrumentedAttribute, selectinload, joinedload, undefer
 
 from src.orders.crud import select_purchased_movie_ids
 from src.core.schemas import SortOrderEnum
@@ -24,6 +24,27 @@ from src.movies.schemas import (
     MovieSortField,
     MovieBaseSchema,
 )
+
+MOVIE_STATS = (
+    undefer(Movie.likes),
+    undefer(Movie.dislikes),
+    undefer(Movie.average_rating),
+    undefer(Movie.rating_count),
+)
+
+MOVIE_SORT_COLUMNS = {
+    MovieSortField.ID: Movie.id,
+    MovieSortField.NAME: Movie.name,
+    MovieSortField.YEAR: Movie.year,
+    MovieSortField.TIME: Movie.time,
+    MovieSortField.IMDB: Movie.imdb,
+    MovieSortField.VOTES: Movie.votes,
+    MovieSortField.META_SCORE: Movie.meta_score,
+    MovieSortField.GROSS: Movie.gross,
+    MovieSortField.PRICE: Movie.price,
+    MovieSortField.LIKES: Movie.likes,
+    MovieSortField.RATING: Movie.weighted_rating,
+}
 
 
 async def list_objects[T: UniqueNameBase](db: AsyncSession, model: type[T]) -> list[T]:
@@ -86,19 +107,6 @@ async def update_object[T: UniqueNameBase](
     return obj
 
 
-MOVIE_SORT_COLUMNS = {
-    MovieSortField.ID: Movie.id,
-    MovieSortField.NAME: Movie.name,
-    MovieSortField.YEAR: Movie.year,
-    MovieSortField.TIME: Movie.time,
-    MovieSortField.IMDB: Movie.imdb,
-    MovieSortField.VOTES: Movie.votes,
-    MovieSortField.META_SCORE: Movie.meta_score,
-    MovieSortField.GROSS: Movie.gross,
-    MovieSortField.PRICE: Movie.price,
-}
-
-
 def apply_movie_filters(
     stmt: Select[tuple[Movie]],
     params: MovieQueryParameters,
@@ -155,8 +163,7 @@ async def list_movies(
 
     stmt = (
         stmt.options(
-            joinedload(Movie.certification),
-            selectinload(Movie.genres),
+            joinedload(Movie.certification), selectinload(Movie.genres), *MOVIE_STATS
         )
         .offset(offset)
         .limit(limit)
@@ -207,6 +214,7 @@ async def create_movie(
     )
     db.add(movie)
     await db.flush()
+    await db.refresh(movie, ["likes", "dislikes", "average_rating", "rating_count"])
 
     return movie
 
@@ -220,6 +228,7 @@ async def get_movie_by_id(db: AsyncSession, movie_id: int) -> Movie | None:
             selectinload(Movie.genres),
             selectinload(Movie.stars),
             selectinload(Movie.directors),
+            *MOVIE_STATS,
         )
     )
     return movie

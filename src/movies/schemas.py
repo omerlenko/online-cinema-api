@@ -92,6 +92,11 @@ class MovieDetailSchema(BaseModel):
     description: str
     price: Decimal
 
+    likes: int
+    dislikes: int
+    average_rating: float | None
+    rating_count: int
+
     certification: NameDetailSchema
     genres: list[NameDetailSchema]
     stars: list[NameDetailSchema]
@@ -111,6 +116,11 @@ class MovieListItemSchema(BaseModel):
     gross: float | None = None
     price: Decimal
 
+    likes: int
+    dislikes: int
+    average_rating: float | None
+    rating_count: int
+
     certification: NameDetailSchema
     genres: list[NameDetailSchema]
 
@@ -127,6 +137,8 @@ class MovieSortField(str, Enum):
     META_SCORE = "meta_score"
     GROSS = "gross"
     PRICE = "price"
+    LIKES = "likes"
+    RATING = "rating"
 
 
 class MovieQueryParameters(BaseModel):
