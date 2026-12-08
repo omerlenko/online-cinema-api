@@ -38,6 +38,9 @@ from src.movies.models import (
     UniqueNameBase,
     Star,
     Director,
+    MovieReaction,
+    MovieRating,
+    ReactionEnum,
 )
 from src.orders.models import Order, OrderStatusEnum, OrderItem
 from src.payments.gateway import get_stripe_gateway
@@ -424,3 +427,37 @@ def fake_object_storage(monkeypatch: MonkeyPatch) -> FakeObjectStorage:
         lambda: fake,
     )
     return fake
+
+
+@pytest.fixture
+def create_movie_reaction(
+    db_session: AsyncSession,
+) -> Callable[..., Awaitable[MovieReaction]]:
+
+    async def _create_movie_reaction(
+        user_id: int, movie_id: int, reaction: ReactionEnum
+    ) -> MovieReaction:
+        movie_reaction = MovieReaction(
+            user_id=user_id, movie_id=movie_id, reaction=reaction
+        )
+        db_session.add(movie_reaction)
+        await db_session.flush()
+        return movie_reaction
+
+    return _create_movie_reaction
+
+
+@pytest.fixture
+def create_movie_rating(
+    db_session: AsyncSession,
+) -> Callable[..., Awaitable[MovieRating]]:
+
+    async def _create_movie_rating(
+        user_id: int, movie_id: int, score: int
+    ) -> MovieRating:
+        movie_rating = MovieRating(user_id=user_id, movie_id=movie_id, score=score)
+        db_session.add(movie_rating)
+        await db_session.flush()
+        return movie_rating
+
+    return _create_movie_rating
