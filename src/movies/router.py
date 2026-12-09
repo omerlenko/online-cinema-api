@@ -701,18 +701,18 @@ async def list_purchased_movies(
 
     Takes the same filters, search, sorting and pagination as the movie list.
     """
-    movies = await crud.list_movies(
+    movies = await crud.list_purchased_movies(
         db=db,
+        user_id=current_user.id,
         offset=pagination.offset,
         limit=pagination.page_size,
         params=params,
-        purchased_by=current_user.id,
     )
     items = [MovieListItemSchema.model_validate(movie) for movie in movies]
-    total = await crud.count_movies(
+    total = await crud.count_purchased_movies(
         db=db,
+        user_id=current_user.id,
         params=params,
-        purchased_by=current_user.id,
     )
 
     return pagination.get_page(items=items, total=total)

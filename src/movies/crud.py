@@ -110,12 +110,7 @@ async def update_object[T: UniqueNameBase](
 def apply_movie_filters(
     stmt: Select[tuple[Movie]],
     params: MovieQueryParameters,
-    purchased_by: int | None = None,
 ) -> Select[tuple[Movie]]:
-    if purchased_by is not None:
-        stmt = stmt.where(
-            Movie.id.in_(select_purchased_movie_ids(user_id=purchased_by))
-        )
     if params.year_from is not None:
         stmt = stmt.where(Movie.year >= params.year_from)
     if params.year_to is not None:
@@ -151,14 +146,14 @@ def apply_movie_sorting(
     return stmt.order_by(Movie.id)
 
 
-async def list_movies(
+async def _list_movies(
     db: AsyncSession,
+    base: Select[tuple[Movie]],
     params: MovieQueryParameters,
-    offset: int = 0,
-    limit: int = 20,
-    purchased_by: int | None = None,
+    offset: int,
+    limit: int,
 ) -> list[Movie]:
-    stmt = apply_movie_filters(select(Movie), params, purchased_by)
+    stmt = apply_movie_filters(base, params)
     stmt = apply_movie_sorting(stmt, params)
 
     stmt = (
@@ -172,16 +167,64 @@ async def list_movies(
     return list(result.all())
 
 
-async def count_movies(
+async def _count_movies(
     db: AsyncSession,
+    base: Select[tuple[Movie]],
     params: MovieQueryParameters,
-    purchased_by: int | None = None,
 ) -> int:
-    stmt = apply_movie_filters(select(Movie), params, purchased_by)
+    stmt = apply_movie_filters(base, params)
     total_count = (
         await db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     )
     return total_count
+
+
+async def list_movies(
+    db: AsyncSession,
+    params: MovieQueryParameters,
+    offset: int = 0,
+    limit: int = 20,
+) -> list[Movie]:
+    base = select(Movie)
+    return await _list_movies(
+        db=db, base=base, params=params, offset=offset, limit=limit
+    )
+
+
+async def count_movies(
+    db: AsyncSession,
+    params: MovieQueryParameters,
+) -> int:
+    base = select(Movie)
+    return await _count_movies(db=db, base=base, params=params)
+
+
+def _purchased_movies_base(user_id: int) -> Select[tuple[Movie]]:
+    return select(Movie).where(
+        Movie.id.in_(select_purchased_movie_ids(user_id=user_id))
+    )
+
+
+async def list_purchased_movies(
+    db: AsyncSession,
+    user_id: int,
+    params: MovieQueryParameters,
+    offset: int = 0,
+    limit: int = 20,
+) -> list[Movie]:
+    base = _purchased_movies_base(user_id)
+    return await _list_movies(
+        db=db, base=base, params=params, offset=offset, limit=limit
+    )
+
+
+async def count_purchased_movies(
+    db: AsyncSession,
+    user_id: int,
+    params: MovieQueryParameters,
+) -> int:
+    base = _purchased_movies_base(user_id)
+    return await _count_movies(db=db, base=base, params=params)
 
 
 async def get_movie_by_name_year_time(
