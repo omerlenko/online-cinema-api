@@ -184,3 +184,7 @@ class MovieRatingResponseSchema(BaseModel):
 class MovieRatingStatsSchema(BaseModel):
     average_rating: float | None
     rating_count: int
+
+
+class MovieFavoriteResponseSchema(BaseModel):
+    is_favorite: bool

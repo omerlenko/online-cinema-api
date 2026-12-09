@@ -16,6 +16,7 @@ from src.movies.models import (
     ReactionEnum,
     MovieReaction,
     MovieRating,
+    MovieFavorite,
 )
 from src.movies.schemas import (
     NameCreateSchema,
@@ -227,6 +228,36 @@ async def count_purchased_movies(
     return await _count_movies(db=db, base=base, params=params)
 
 
+def _favorite_movies_base(user_id: int) -> Select[tuple[Movie]]:
+    return select(Movie).where(
+        Movie.id.in_(
+            select(MovieFavorite.movie_id).where(MovieFavorite.user_id == user_id)
+        )
+    )
+
+
+async def list_favorite_movies(
+    db: AsyncSession,
+    user_id: int,
+    params: MovieQueryParameters,
+    offset: int = 0,
+    limit: int = 20,
+) -> list[Movie]:
+    base = _favorite_movies_base(user_id)
+    return await _list_movies(
+        db=db, base=base, params=params, offset=offset, limit=limit
+    )
+
+
+async def count_favorite_movies(
+    db: AsyncSession,
+    user_id: int,
+    params: MovieQueryParameters,
+) -> int:
+    base = _favorite_movies_base(user_id)
+    return await _count_movies(db=db, base=base, params=params)
+
+
 async def get_movie_by_name_year_time(
     db: AsyncSession, name: str, year: int, time: int
 ) -> Movie | None:
@@ -385,3 +416,35 @@ async def get_movie_rating_stats(
     result = await db.execute(stmt)
     average, count = result.one()
     return average, count
+
+
+async def add_movie_to_favorites(db: AsyncSession, movie_id: int, user_id: int) -> None:
+    await db.execute(
+        insert(MovieFavorite)
+        .values(movie_id=movie_id, user_id=user_id)
+        .on_conflict_do_nothing(
+            index_elements=[MovieFavorite.movie_id, MovieFavorite.user_id]
+        )
+    )
+
+
+async def remove_movie_from_favorites(
+    db: AsyncSession, movie_id: int, user_id: int
+) -> None:
+    await db.execute(
+        delete(MovieFavorite).where(
+            MovieFavorite.movie_id == movie_id, MovieFavorite.user_id == user_id
+        )
+    )
+
+
+async def movie_is_favorite(db: AsyncSession, movie_id: int, user_id: int) -> bool:
+    return bool(
+        await db.scalar(
+            select(
+                exists(MovieFavorite).where(
+                    MovieFavorite.movie_id == movie_id, MovieFavorite.user_id == user_id
+                )
+            )
+        )
+    )

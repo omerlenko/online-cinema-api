@@ -36,6 +36,7 @@ from src.movies.schemas import (
     MovieRatingResponseSchema,
     MovieRatingStatsSchema,
     MovieRatingRequestSchema,
+    MovieFavoriteResponseSchema,
 )
 from src.orders.crud import count_orders_with_movie
 
@@ -719,6 +720,49 @@ async def list_purchased_movies(
 
 
 @router.get(
+    "/favorites",
+    summary="List favorite movies",
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+    },
+    tags=["movies"],
+)
+async def list_favorite_movies(
+    db: DbDep,
+    pagination: PaginationDep,
+    current_user: CurrentUserDep,
+    params: Annotated[MovieQueryParameters, Depends()],
+) -> Page[MovieListItemSchema]:
+    """
+    List the movies you have marked as favorite.
+
+    Takes the same filters, search, sorting and pagination as the movie list.
+    """
+    movies = await crud.list_favorite_movies(
+        db=db,
+        user_id=current_user.id,
+        offset=pagination.offset,
+        limit=pagination.page_size,
+        params=params,
+    )
+    items = [MovieListItemSchema.model_validate(movie) for movie in movies]
+    total = await crud.count_favorite_movies(
+        db=db,
+        user_id=current_user.id,
+        params=params,
+    )
+
+    return pagination.get_page(items=items, total=total)
+
+
+@router.get(
     "/{movie_id}",
     summary="Get movie details",
     responses={
@@ -1211,4 +1255,110 @@ async def remove_movie_rating(
         raise HTTPException(status_code=404, detail="Movie not found")
 
     await crud.delete_movie_rating(db=db, movie_id=movie_id, user_id=current_user.id)
+    await db.commit()
+
+
+@router.get(
+    "/{movie_id}/favorite",
+    summary="Check if a movie is in your favorites",
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        404: {"model": ErrorResponseSchema, "description": "Movie not found."},
+    },
+    tags=["movies"],
+)
+async def get_favorite_status(
+    db: DbDep,
+    movie_id: Id,
+    current_user: CurrentUserDep,
+) -> MovieFavoriteResponseSchema:
+    """
+    Check whether the movie is in your favorites.
+    """
+    if not await crud.movie_exists(db=db, movie_id=movie_id):
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    is_favorite = await crud.movie_is_favorite(
+        db=db,
+        movie_id=movie_id,
+        user_id=current_user.id,
+    )
+
+    return MovieFavoriteResponseSchema(is_favorite=is_favorite)
+
+
+@router.put(
+    "/{movie_id}/favorite",
+    summary="Add a movie to favorites",
+    status_code=204,
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        404: {"model": ErrorResponseSchema, "description": "Movie not found."},
+    },
+    tags=["movies"],
+)
+async def add_movie_to_favorites(
+    db: DbDep,
+    movie_id: Id,
+    current_user: CurrentUserDep,
+) -> None:
+    """
+    Add the movie to your favorites.
+
+    Adding it again changes nothing.
+    """
+    if not await crud.movie_exists(db=db, movie_id=movie_id):
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    await crud.add_movie_to_favorites(db=db, movie_id=movie_id, user_id=current_user.id)
+    await db.commit()
+
+
+@router.delete(
+    "/{movie_id}/favorite",
+    summary="Remove a movie from favorites",
+    status_code=204,
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        404: {"model": ErrorResponseSchema, "description": "Movie not found."},
+    },
+    tags=["movies"],
+)
+async def remove_movie_from_favorites(
+    db: DbDep,
+    movie_id: Id,
+    current_user: CurrentUserDep,
+) -> None:
+    """
+    Remove the movie from your favorites.
+
+    Also returns 204 when it wasn't a favorite.
+    """
+    if not await crud.movie_exists(db=db, movie_id=movie_id):
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    await crud.remove_movie_from_favorites(
+        db=db, movie_id=movie_id, user_id=current_user.id
+    )
     await db.commit()
