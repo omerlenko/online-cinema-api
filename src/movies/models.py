@@ -114,6 +114,10 @@ class MovieRating(MovieUserBase):
     __table_args__ = (CheckConstraint("score BETWEEN 1 AND 10", name="score_range"),)
 
 
+class MovieFavorite(MovieUserBase):
+    __tablename__ = "movie_favorites"
+
+
 class Movie(Base):
     __tablename__ = "movies"
 
