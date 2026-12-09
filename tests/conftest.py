@@ -41,6 +41,7 @@ from src.movies.models import (
     MovieReaction,
     MovieRating,
     ReactionEnum,
+    MovieFavorite,
 )
 from src.orders.models import Order, OrderStatusEnum, OrderItem
 from src.payments.gateway import get_stripe_gateway
@@ -461,3 +462,17 @@ def create_movie_rating(
         return movie_rating
 
     return _create_movie_rating
+
+
+@pytest.fixture
+def create_movie_favorite(
+    db_session: AsyncSession,
+) -> Callable[..., Awaitable[MovieFavorite]]:
+
+    async def _create_movie_favorite(user_id: int, movie_id: int) -> MovieFavorite:
+        movie_favorite = MovieFavorite(user_id=user_id, movie_id=movie_id)
+        db_session.add(movie_favorite)
+        await db_session.flush()
+        return movie_favorite
+
+    return _create_movie_favorite
