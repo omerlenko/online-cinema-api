@@ -6,8 +6,7 @@ from sqlalchemy import select, exists
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, joinedload
 
-from src.accounts.models import UserGroupEnum
-from src.accounts.models import User
+from src.accounts.models import User, UserGroupEnum
 from src.cart.models import Cart, CartItem
 from src.core.config import get_settings
 from src.movies.models import (

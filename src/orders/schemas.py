@@ -5,7 +5,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
-from src.core.schemas import DateQueryParameters
+from src.core.schemas import DateQueryParameters, Id
 from src.orders.models import OrderStatusEnum
 
 
@@ -43,7 +43,7 @@ class OrderDetailSchema(BaseModel):
 
 
 class AdminOrderDetailSchema(OrderDetailSchema):
-    user_id: int
+    user_id: Id
 
 
 class OrderCreateResponseSchema(BaseModel):
@@ -60,7 +60,7 @@ class OrderQueryParameters(DateQueryParameters):
 
 
 class AdminOrderQueryParameters(OrderQueryParameters):
-    user_id: int | None = None
+    user_id: Id | None = None
 
 
 class CheckoutResponseSchema(BaseModel):

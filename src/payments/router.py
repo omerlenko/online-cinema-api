@@ -6,7 +6,7 @@ from src.accounts.dependencies import CurrentUserDep, ModeratorUserDep, AdminUse
 from src.core.config import get_settings
 from src.core.mailer import EmailSenderDep
 from src.core.pagination import PaginationDep
-from src.core.schemas import MessageResponseSchema, ErrorResponseSchema, Page
+from src.core.schemas import MessageResponseSchema, ErrorResponseSchema, Page, Id
 from src.database.session import DbDep
 from src.payments import crud
 from src.payments.gateway import (
@@ -268,7 +268,7 @@ async def list_all_payments(
     },
 )
 async def refund_payment(
-    db: DbDep, payment_id: int, admin: AdminUserDep, gateway: StripeGatewayDep
+    db: DbDep, payment_id: Id, admin: AdminUserDep, gateway: StripeGatewayDep
 ) -> MessageResponseSchema:
     """
     Request a refund for a payment from Stripe.

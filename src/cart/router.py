@@ -5,7 +5,7 @@ from src.accounts.crud import get_user_by_id
 from src.accounts.dependencies import ModeratorUserDep, CurrentUserDep
 from src.cart.schemas import CartItemDetailSchema, CartItemCreateSchema
 from src.cart import crud
-from src.core.schemas import ErrorResponseSchema
+from src.core.schemas import ErrorResponseSchema, Id
 from src.database.session import DbDep
 from src.movies.crud import get_movie_by_id
 from src.orders.crud import get_movie_ids_by_order_status
@@ -124,7 +124,7 @@ async def create_cart_item(
     },
 )
 async def delete_cart_item(
-    db: DbDep, movie_id: int, current_user: CurrentUserDep
+    db: DbDep, movie_id: Id, current_user: CurrentUserDep
 ) -> None:
     """
     Remove a movie from the current user’s cart.
@@ -189,7 +189,7 @@ async def clear_cart(db: DbDep, current_user: CurrentUserDep) -> None:
 )
 async def list_cart_items_by_user(
     db: DbDep,
-    user_id: int,
+    user_id: Id,
     moderator: ModeratorUserDep,
 ) -> list[CartItemDetailSchema]:
     """

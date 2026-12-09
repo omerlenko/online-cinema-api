@@ -27,7 +27,7 @@ from src.core.rate_limit import (
     EMAIL_RATE_LIMIT,
     AVATAR_UPLOAD_RATE_LIMIT,
 )
-from src.core.schemas import ErrorResponseSchema, Page, MessageResponseSchema
+from src.core.schemas import ErrorResponseSchema, Page, MessageResponseSchema, Id
 from src.core.config import get_settings
 from src.core.mailer import EmailSenderDep
 from src.accounts import crud
@@ -770,7 +770,7 @@ async def reset_password(
 )
 async def admin_activate_user(
     db: DbDep,
-    user_id: int,
+    user_id: Id,
     admin: AdminUserDep,
 ) -> UserDetailResponseSchema:
     """
@@ -811,7 +811,7 @@ async def admin_activate_user(
 )
 async def admin_change_user_group(
     db: DbDep,
-    user_id: int,
+    user_id: Id,
     data: ChangeGroupRequestSchema,
     admin: AdminUserDep,
 ) -> UserDetailResponseSchema:

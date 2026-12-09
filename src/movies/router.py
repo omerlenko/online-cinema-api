@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.cart.crud import count_carts_with_movie
 from src.core.pagination import PaginationDep
-from src.core.schemas import ErrorResponseSchema, Page
+from src.core.schemas import ErrorResponseSchema, Page, Id
 from src.accounts.dependencies import ModeratorUserDep, CurrentUserDep
 from src.database.session import DbDep
 from src.movies import crud
@@ -30,6 +30,13 @@ from src.movies.schemas import (
     MovieQueryParameters,
     GenreWithCountSchema,
     MovieListItemSchema,
+    MovieReactionRequestSchema,
+    MovieReactionResponseSchema,
+    MovieReactionStatsSchema,
+    MovieRatingResponseSchema,
+    MovieRatingStatsSchema,
+    MovieRatingRequestSchema,
+    MovieFavoriteResponseSchema,
 )
 from src.orders.crud import count_orders_with_movie
 
@@ -125,7 +132,7 @@ async def create_genre(
     },
     tags=["genres"],
 )
-async def delete_genre(db: DbDep, genre_id: int, moderator: ModeratorUserDep) -> None:
+async def delete_genre(db: DbDep, genre_id: Id, moderator: ModeratorUserDep) -> None:
     """
     Delete a genre. Moderator/Admin only.
     """
@@ -164,7 +171,7 @@ async def delete_genre(db: DbDep, genre_id: int, moderator: ModeratorUserDep) ->
     tags=["genres"],
 )
 async def update_genre(
-    db: DbDep, genre_id: int, genre_data: NameCreateSchema, moderator: ModeratorUserDep
+    db: DbDep, genre_id: Id, genre_data: NameCreateSchema, moderator: ModeratorUserDep
 ) -> NameDetailSchema:
     """
     Update a genre. Moderator/Admin only.
@@ -263,7 +270,7 @@ async def create_star(
     },
     tags=["stars"],
 )
-async def delete_star(db: DbDep, star_id: int, moderator: ModeratorUserDep) -> None:
+async def delete_star(db: DbDep, star_id: Id, moderator: ModeratorUserDep) -> None:
     """
     Delete a star. Moderator/Admin only.
     """
@@ -302,7 +309,7 @@ async def delete_star(db: DbDep, star_id: int, moderator: ModeratorUserDep) -> N
     tags=["stars"],
 )
 async def update_star(
-    db: DbDep, star_id: int, star_data: NameCreateSchema, moderator: ModeratorUserDep
+    db: DbDep, star_id: Id, star_data: NameCreateSchema, moderator: ModeratorUserDep
 ) -> NameDetailSchema:
     """
     Update a star. Moderator/Admin only.
@@ -404,7 +411,7 @@ async def create_director(
     tags=["directors"],
 )
 async def delete_director(
-    db: DbDep, director_id: int, moderator: ModeratorUserDep
+    db: DbDep, director_id: Id, moderator: ModeratorUserDep
 ) -> None:
     """
     Delete a director. Moderator/Admin only.
@@ -445,7 +452,7 @@ async def delete_director(
 )
 async def update_director(
     db: DbDep,
-    director_id: int,
+    director_id: Id,
     director_data: NameCreateSchema,
     moderator: ModeratorUserDep,
 ) -> NameDetailSchema:
@@ -557,7 +564,7 @@ async def create_certification(
     tags=["certifications"],
 )
 async def delete_certification(
-    db: DbDep, certification_id: int, moderator: ModeratorUserDep
+    db: DbDep, certification_id: Id, moderator: ModeratorUserDep
 ) -> None:
     """
     Delete a certification. Moderator/Admin only.
@@ -600,7 +607,7 @@ async def delete_certification(
 )
 async def update_certification(
     db: DbDep,
-    certification_id: int,
+    certification_id: Id,
     certification_data: NameCreateSchema,
     moderator: ModeratorUserDep,
 ) -> NameDetailSchema:
@@ -695,18 +702,61 @@ async def list_purchased_movies(
 
     Takes the same filters, search, sorting and pagination as the movie list.
     """
-    movies = await crud.list_movies(
+    movies = await crud.list_purchased_movies(
         db=db,
+        user_id=current_user.id,
         offset=pagination.offset,
         limit=pagination.page_size,
         params=params,
-        purchased_by=current_user.id,
     )
     items = [MovieListItemSchema.model_validate(movie) for movie in movies]
-    total = await crud.count_movies(
+    total = await crud.count_purchased_movies(
         db=db,
+        user_id=current_user.id,
         params=params,
-        purchased_by=current_user.id,
+    )
+
+    return pagination.get_page(items=items, total=total)
+
+
+@router.get(
+    "/favorites",
+    summary="List favorite movies",
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+    },
+    tags=["movies"],
+)
+async def list_favorite_movies(
+    db: DbDep,
+    pagination: PaginationDep,
+    current_user: CurrentUserDep,
+    params: Annotated[MovieQueryParameters, Depends()],
+) -> Page[MovieListItemSchema]:
+    """
+    List the movies you have marked as favorite.
+
+    Takes the same filters, search, sorting and pagination as the movie list.
+    """
+    movies = await crud.list_favorite_movies(
+        db=db,
+        user_id=current_user.id,
+        offset=pagination.offset,
+        limit=pagination.page_size,
+        params=params,
+    )
+    items = [MovieListItemSchema.model_validate(movie) for movie in movies]
+    total = await crud.count_favorite_movies(
+        db=db,
+        user_id=current_user.id,
+        params=params,
     )
 
     return pagination.get_page(items=items, total=total)
@@ -723,7 +773,7 @@ async def list_purchased_movies(
     },
     tags=["movies"],
 )
-async def get_movie_details(db: DbDep, movie_id: int) -> MovieDetailSchema:
+async def get_movie_details(db: DbDep, movie_id: Id) -> MovieDetailSchema:
     """
     Get movie details. Public.
     """
@@ -831,7 +881,7 @@ async def create_movie(
     tags=["movies"],
 )
 async def delete_movie(
-    db: DbDep, movie_id: int, moderator: ModeratorUserDep, force: bool = False
+    db: DbDep, movie_id: Id, moderator: ModeratorUserDep, force: bool = False
 ) -> None:
     """
     Delete a movie. Moderator/Admin only.
@@ -902,7 +952,7 @@ async def delete_movie(
 )
 async def update_movie(
     db: DbDep,
-    movie_id: int,
+    movie_id: Id,
     movie_data: MovieUpdateSchema,
     moderator: ModeratorUserDep,
 ) -> MovieDetailSchema:
@@ -961,3 +1011,354 @@ async def update_movie(
     await db.commit()
 
     return MovieDetailSchema.model_validate(movie)
+
+
+@router.get(
+    "/{movie_id}/reaction",
+    summary="Get your reaction to a movie",
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        404: {"model": ErrorResponseSchema, "description": "Movie not found."},
+    },
+    tags=["movies"],
+)
+async def get_movie_reaction(
+    db: DbDep,
+    movie_id: Id,
+    current_user: CurrentUserDep,
+) -> MovieReactionResponseSchema:
+    """
+    Get your reaction to the movie (`like` or `dislike`).
+
+    Returns `null` if you haven't reacted yet.
+    """
+    if not await crud.movie_exists(db=db, movie_id=movie_id):
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    movie_reaction = await crud.get_movie_reaction(
+        db=db,
+        movie_id=movie_id,
+        user_id=current_user.id,
+    )
+    if movie_reaction is None:
+        return MovieReactionResponseSchema()
+
+    return MovieReactionResponseSchema.model_validate(movie_reaction)
+
+
+@router.put(
+    "/{movie_id}/reaction",
+    summary="Like or dislike a movie",
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        404: {"model": ErrorResponseSchema, "description": "Movie not found."},
+    },
+    tags=["movies"],
+)
+async def set_movie_reaction(
+    db: DbDep,
+    movie_id: Id,
+    reaction_data: MovieReactionRequestSchema,
+    current_user: CurrentUserDep,
+) -> MovieReactionStatsSchema:
+    """
+    Set your reaction to the movie (`like` or `dislike`).
+
+    The value replaces your previous reaction for this movie.
+
+    New movie totals for likes and dislikes are returned in the response.
+    """
+    if not await crud.movie_exists(db=db, movie_id=movie_id):
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    await crud.set_movie_reaction(
+        db=db,
+        movie_id=movie_id,
+        user_id=current_user.id,
+        reaction=reaction_data.reaction,
+    )
+
+    num_likes, num_dislikes = await crud.get_movie_reaction_stats(
+        db=db, movie_id=movie_id
+    )
+    await db.commit()
+
+    return MovieReactionStatsSchema(likes=num_likes, dislikes=num_dislikes)
+
+
+@router.delete(
+    "/{movie_id}/reaction",
+    summary="Remove your reaction to a movie",
+    status_code=204,
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        404: {"model": ErrorResponseSchema, "description": "Movie not found."},
+    },
+    tags=["movies"],
+)
+async def remove_movie_reaction(
+    db: DbDep,
+    movie_id: Id,
+    current_user: CurrentUserDep,
+) -> None:
+    """
+    Remove your reaction to the movie.
+
+    Also returns 204 when you had no reaction.
+    """
+    if not await crud.movie_exists(db=db, movie_id=movie_id):
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    await crud.delete_movie_reaction(db=db, movie_id=movie_id, user_id=current_user.id)
+    await db.commit()
+
+
+@router.get(
+    "/{movie_id}/rating",
+    summary="Get your rating of a movie",
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        404: {"model": ErrorResponseSchema, "description": "Movie not found."},
+    },
+    tags=["movies"],
+)
+async def get_movie_rating(
+    db: DbDep,
+    movie_id: Id,
+    current_user: CurrentUserDep,
+) -> MovieRatingResponseSchema:
+    """
+    Get your rating of the movie (score from 1 to 10).
+
+    Returns `null` if you haven't rated it yet.
+    """
+    if not await crud.movie_exists(db=db, movie_id=movie_id):
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    movie_rating = await crud.get_movie_rating(
+        db=db,
+        movie_id=movie_id,
+        user_id=current_user.id,
+    )
+    if movie_rating is None:
+        return MovieRatingResponseSchema()
+
+    return MovieRatingResponseSchema.model_validate(movie_rating)
+
+
+@router.put(
+    "/{movie_id}/rating",
+    summary="Rate a movie",
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        404: {"model": ErrorResponseSchema, "description": "Movie not found."},
+    },
+    tags=["movies"],
+)
+async def set_movie_rating(
+    db: DbDep,
+    movie_id: Id,
+    rating_data: MovieRatingRequestSchema,
+    current_user: CurrentUserDep,
+) -> MovieRatingStatsSchema:
+    """
+    Rate the movie (score from 1 to 10).
+
+    The value replaces your previous rating for this movie.
+
+    New average score and rating count for the movie
+    are returned in the response.
+    """
+    if not await crud.movie_exists(db=db, movie_id=movie_id):
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    await crud.set_movie_rating(
+        db=db,
+        movie_id=movie_id,
+        user_id=current_user.id,
+        score=rating_data.score,
+    )
+
+    average_rating, rating_count = await crud.get_movie_rating_stats(
+        db=db, movie_id=movie_id
+    )
+    await db.commit()
+
+    return MovieRatingStatsSchema(
+        average_rating=average_rating, rating_count=rating_count
+    )
+
+
+@router.delete(
+    "/{movie_id}/rating",
+    summary="Remove your rating of a movie",
+    status_code=204,
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        404: {"model": ErrorResponseSchema, "description": "Movie not found."},
+    },
+    tags=["movies"],
+)
+async def remove_movie_rating(
+    db: DbDep,
+    movie_id: Id,
+    current_user: CurrentUserDep,
+) -> None:
+    """
+    Remove your rating of the movie.
+
+    Also returns 204 when you had no rating.
+    """
+    if not await crud.movie_exists(db=db, movie_id=movie_id):
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    await crud.delete_movie_rating(db=db, movie_id=movie_id, user_id=current_user.id)
+    await db.commit()
+
+
+@router.get(
+    "/{movie_id}/favorite",
+    summary="Check if a movie is in your favorites",
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        404: {"model": ErrorResponseSchema, "description": "Movie not found."},
+    },
+    tags=["movies"],
+)
+async def get_favorite_status(
+    db: DbDep,
+    movie_id: Id,
+    current_user: CurrentUserDep,
+) -> MovieFavoriteResponseSchema:
+    """
+    Check whether the movie is in your favorites.
+    """
+    if not await crud.movie_exists(db=db, movie_id=movie_id):
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    is_favorite = await crud.movie_is_favorite(
+        db=db,
+        movie_id=movie_id,
+        user_id=current_user.id,
+    )
+
+    return MovieFavoriteResponseSchema(is_favorite=is_favorite)
+
+
+@router.put(
+    "/{movie_id}/favorite",
+    summary="Add a movie to favorites",
+    status_code=204,
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        404: {"model": ErrorResponseSchema, "description": "Movie not found."},
+    },
+    tags=["movies"],
+)
+async def add_movie_to_favorites(
+    db: DbDep,
+    movie_id: Id,
+    current_user: CurrentUserDep,
+) -> None:
+    """
+    Add the movie to your favorites.
+
+    Adding it again changes nothing.
+    """
+    if not await crud.movie_exists(db=db, movie_id=movie_id):
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    await crud.add_movie_to_favorites(db=db, movie_id=movie_id, user_id=current_user.id)
+    await db.commit()
+
+
+@router.delete(
+    "/{movie_id}/favorite",
+    summary="Remove a movie from favorites",
+    status_code=204,
+    responses={
+        401: {
+            "model": ErrorResponseSchema,
+            "description": "Access token is invalid, expired, or not an access token.",
+        },
+        403: {
+            "model": ErrorResponseSchema,
+            "description": "User is not active.",
+        },
+        404: {"model": ErrorResponseSchema, "description": "Movie not found."},
+    },
+    tags=["movies"],
+)
+async def remove_movie_from_favorites(
+    db: DbDep,
+    movie_id: Id,
+    current_user: CurrentUserDep,
+) -> None:
+    """
+    Remove the movie from your favorites.
+
+    Also returns 204 when it wasn't a favorite.
+    """
+    if not await crud.movie_exists(db=db, movie_id=movie_id):
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    await crud.remove_movie_from_favorites(
+        db=db, movie_id=movie_id, user_id=current_user.id
+    )
+    await db.commit()

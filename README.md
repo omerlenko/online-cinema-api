@@ -25,6 +25,9 @@ Live API: https://cinema.omerlenko.dev/api/v1/movies (see [Deployment](#deployme
 - Public, paginated movie list with filters, search and sorting, and movie details
 - Moderator endpoints to manage movies, genres, stars, directors and certifications
 - Command to load a sample catalog of 100 movies
+- Likes, dislikes and 1–10 ratings: every movie shows its counts and average rating, and the catalog sorts by likes or
+  by a weighted rating
+- A favorites list with the catalog's filters, search and sorting
 
 **Cart**
 
@@ -106,14 +109,17 @@ docker compose run --rm app alembic current        # run a one-off command in th
    `PUT /api/v1/accounts/me/profile/avatar`, and open the returned `avatar_url` in a browser.
 6. Load the sample catalog (see [Loading sample movies](#loading-sample-movies)) and browse it without logging in,
    e.g. `GET /api/v1/movies?search=nolan&sort_by=imdb&sort_order=desc`.
-7. Logged in, add a movie to your cart with `POST /api/v1/cart/items` and `{"movie_id": 1}`, then view it with
+7. Logged in, like a movie with `PUT /api/v1/movies/1/reaction` and `{"reaction": "like"}`, rate it with
+   `PUT /api/v1/movies/1/rating` and `{"score": 8}`, add it to your favorites with `PUT /api/v1/movies/1/favorite`, and
+   see your list with `GET /api/v1/movies/favorites`.
+8. Add a movie to your cart with `POST /api/v1/cart/items` and `{"movie_id": 1}`, then view it with
    `GET /api/v1/cart`.
-8. Place an order for the movies in your cart with `POST /api/v1/orders`, then see it with `GET /api/v1/orders`.
-9. To pay, set `STRIPE_SECRET_KEY` in `.env` to a test-mode key from your Stripe dashboard (it starts with
-   `sk_test_`), then run `docker compose up -d` so the containers pick it up. Call
-   `POST /api/v1/orders/{order_id}/checkout`, open the returned `checkout_url`, and pay with the test card
-   `4242 4242 4242 4242`, any future expiry date and any CVC. No real money is charged.
-10. To have the payment confirmed, forward Stripe's events to your API with the
+9. Place an order for the movies in your cart with `POST /api/v1/orders`, then see it with `GET /api/v1/orders`.
+10. To pay, set `STRIPE_SECRET_KEY` in `.env` to a test-mode key from your Stripe dashboard (it starts with
+    `sk_test_`), then run `docker compose up -d` so the containers pick it up. Call
+    `POST /api/v1/orders/{order_id}/checkout`, open the returned `checkout_url`, and pay with the test card
+    `4242 4242 4242 4242`, any future expiry date and any CVC. No real money is charged.
+11. To have the payment confirmed, forward Stripe's events to your API with the
     [Stripe CLI](https://docs.stripe.com/stripe-cli) (see [Payment confirmation](#payment-confirmation)). The order
     then shows as `paid`, `GET /api/v1/movies/purchased` lists its movies, and `GET /api/v1/payments` shows the
     payment.
@@ -161,7 +167,7 @@ so a promotion or demotion takes effect immediately, even with an access token i
 
 | Group       | Can do                                                                                                    |
 |-------------|-----------------------------------------------------------------------------------------------------------|
-| `user`      | Use their own account, cart, orders and payments                                                          |
+| `user`      | Use their own account, cart, favorites, orders and payments, and like and rate movies                     |
 | `moderator` | Everything a user can do, plus manage the movie catalog and view any user's cart, all orders and payments |
 | `admin`     | Everything a moderator can do, plus refund payments, list users, activate accounts and change user groups |
 
@@ -226,6 +232,8 @@ rules as registration. Locally, use `poetry run python -m src.accounts.create_ad
 - A movie is identified by its name, release year and duration; a duplicate is rejected with 409.
 - A movie refers to its certification, genres, stars and directors by id. Unknown ids are rejected with 400, and the
   message lists all of them.
+- Ids, years and page numbers outside the database's integer range (ids from 1 to 2,147,483,647) are rejected with
+  422 everywhere in the API, instead of failing inside the database.
 - `PATCH` changes only the fields that are sent. A list such as `genre_ids` replaces the current links.
 - Genre, star, director and certification names are unique regardless of letter case. Ones still used by a movie
   cannot be deleted (409).
@@ -233,25 +241,60 @@ rules as registration. Locally, use `poetry run python -m src.accounts.create_ad
   `?force=true` deletes it anyway and removes it from those carts.
 - A movie that is in any order, whether pending, paid or canceled, cannot be deleted (409), even with `?force=true`,
   so order history always shows what was ordered.
-- Logged in, `GET /api/v1/movies/purchased` lists the movies from your paid orders. It takes the same parameters as
-  the movie list below.
+- Logged in, `GET /api/v1/movies/purchased` lists the movies from your paid orders, and `GET /api/v1/movies/favorites`
+  your favorites. Both take the same parameters as the movie list below. All three lists share one query function
+  and differ only in the movies they start from.
 
 ### Browsing the catalog
 
 `GET /api/v1/movies` returns a [page](#pagination) of movies. All query parameters are optional and can be combined:
 
-| Parameter              | Effect                                                                                    |
-|------------------------|-------------------------------------------------------------------------------------------|
-| `year_from`, `year_to` | Release year range, both ends included                                                    |
-| `min_imdb`             | Minimum IMDb rating (0–10)                                                                |
-| `min_meta_score`       | Minimum Metascore (0–100); movies without one are left out                                |
-| `genre_id`             | Only movies in this genre                                                                 |
-| `search`               | Matches part of the name, description, or a genre, star or director name, ignoring case   |
-| `sort_by`              | `id` (default), `name`, `year`, `time`, `imdb`, `votes`, `meta_score`, `gross` or `price` |
-| `sort_order`           | `asc` (default) or `desc`                                                                 |
+| Parameter              | Effect                                                                                                       |
+|------------------------|--------------------------------------------------------------------------------------------------------------|
+| `year_from`, `year_to` | Release year range, both ends included                                                                       |
+| `min_imdb`             | Minimum IMDb rating (0–10)                                                                                   |
+| `min_meta_score`       | Minimum Metascore (0–100); movies without one are left out                                                   |
+| `genre_id`             | Only movies in this genre                                                                                    |
+| `search`               | Matches part of the name, description, or a genre, star or director name, ignoring case                      |
+| `sort_by`              | `id` (default), `name`, `year`, `time`, `imdb`, `votes`, `meta_score`, `gross`, `price`, `likes` or `rating` |
+| `sort_order`           | `asc` (default) or `desc`                                                                                    |
 
-Movies without a Metascore or box office figure are listed last in both orders. Ties are ordered by id, so paging
-never skips or repeats a movie.
+Movies without a Metascore, box office figure or rating are listed last in both orders. Ties are ordered by id, so
+paging never skips or repeats a movie.
+
+There are two kinds of popularity: `votes` sorts by IMDb's vote count, and `likes` by likes on this platform.
+`imdb` sorts by IMDb's rating, and `rating` by this platform's users (see [Ratings](#likes-ratings-and-favorites)).
+
+### Likes, ratings and favorites
+
+| Endpoint                                    | Effect                                                 |
+|---------------------------------------------|--------------------------------------------------------|
+| `GET /api/v1/movies/{movie_id}/reaction`    | Your reaction: `like`, `dislike` or `null`             |
+| `PUT /api/v1/movies/{movie_id}/reaction`    | Likes or dislikes a movie, with `{"reaction": "like"}` |
+| `DELETE /api/v1/movies/{movie_id}/reaction` | Removes your reaction                                  |
+| `GET /api/v1/movies/{movie_id}/rating`      | Your score, or `null`                                  |
+| `PUT /api/v1/movies/{movie_id}/rating`      | Rates a movie from 1 to 10, with `{"score": 8}`        |
+| `DELETE /api/v1/movies/{movie_id}/rating`   | Removes your rating                                    |
+| `GET /api/v1/movies/{movie_id}/favorite`    | Whether the movie is in your favorites                 |
+| `PUT /api/v1/movies/{movie_id}/favorite`    | Adds a movie to your favorites                         |
+| `DELETE /api/v1/movies/{movie_id}/favorite` | Removes it from your favorites                         |
+| `GET /api/v1/movies/favorites`              | Lists your favorites ([paginated](#pagination))        |
+
+- Every logged-in user can like, rate and keep favorites. An unknown movie returns 404.
+- Each user has at most one reaction, one rating and one favorite entry per movie. `PUT` sets or replaces it, so
+  sending it twice changes nothing, and `DELETE` returns 204 also when there was nothing to remove. Each is stored as
+  one row with `(movie_id, user_id)` as its primary key, written with `INSERT ... ON CONFLICT`, so two requests at the
+  same moment cannot create duplicates. The rows are deleted together with their movie.
+- Setting a reaction returns the movie's new like and dislike counts, and setting a rating returns its new average
+  and number of ratings, so a client can update its page without loading the movie again.
+- Every movie in the catalog, the purchased and favorites lists and the movie details shows `likes`, `dislikes`,
+  `average_rating` (one decimal, `null` without ratings) and `rating_count`. The database computes them in the same
+  query as the movies, with a subquery per value, mapped as SQLAlchemy `column_property` attributes that are loaded
+  only where movies are shown.
+- **Sorting by `rating` uses a weighted average,** so a movie with one 10/10 rating does not rank above one with
+  many 9/10 ratings. Every movie is treated as if it also had 5 ratings of 5.5:
+  `(sum of scores + 5 × 5.5) / (number of ratings + 5)`. A movie needs about 5 real ratings before they outweigh
+  the neutral ones. The displayed `average_rating` stays the plain average.
 
 ### Loading sample movies
 
@@ -410,7 +453,8 @@ Both lists take these optional query parameters, and `GET /api/v1/payments/all` 
 
 ## Pagination
 
-Movie, user, order and payment lists take `page` (default 1) and `page_size` (default 20, at most 100), and return:
+Movie, user, order and payment lists take `page` (default 1, at most 2,147,483,647) and `page_size` (default 20, at
+most 100), and return:
 
 ```json
 {
@@ -477,6 +521,12 @@ sets it to `False`, so the docs are open in local development.
 
 **Movies, cart, orders and payments**
 
+- **Comments on movies, and notifications when a comment gets a reply or a like, are not implemented.**
+- **Likes and ratings are counted on every catalog request**, by a subquery per value and movie. That is fast for this
+  catalog; a much larger one would store the counts on the movie and update them on each change.
+- **The weighted rating uses fixed numbers** (10 ratings of 5.5). A large platform would tune them, or use the
+  average of all its ratings instead of 5.5.
+- **The favorites list cannot be sorted by when a movie was added**, because that time is not stored.
 - **Duplicate names are caught only by letter case.** "Sci-Fi" and "Science Fiction" are not detected.
 - **In `PATCH`, `null` means "no change"**, so `meta_score` and `gross` cannot be cleared once set.
 - **The genre filter takes one genre at a time.**
@@ -629,7 +679,7 @@ src/
 ├── cart/           # shopping cart
 ├── core/           # settings, security (hashing, JWT), email sending, file storage, pagination, shared schemas
 ├── database/       # engine, sessions, declarative base
-├── movies/         # movie catalog and sample data command
+├── movies/         # movie catalog, likes, ratings, favorites and sample data command
 ├── orders/         # orders and order history
 ├── payments/       # Stripe gateway, checkout and cancel steps, webhook, payment history, refunds, return pages
 ├── celery_app.py   # Celery app and beat schedule

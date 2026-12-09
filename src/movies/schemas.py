@@ -5,7 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, Field
 
-from src.core.schemas import SortOrderEnum
+from src.core.schemas import SortOrderEnum, Id, MAX_INTEGER
+from src.movies.models import ReactionEnum
 
 Name = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
@@ -14,9 +15,10 @@ Name = Annotated[
 Year = Annotated[int, Field(ge=1895, le=2100)]
 Time = Annotated[int, Field(ge=1, le=600)]
 Imdb = Annotated[float, Field(ge=0, le=10)]
-Votes = Annotated[int, Field(ge=0, le=2**31 - 1)]
+Votes = Annotated[int, Field(ge=0, le=MAX_INTEGER)]
 MetaScore = Annotated[float, Field(ge=0, le=100)]
 Price = Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)]
+Score = Annotated[int, Field(ge=1, le=10)]
 
 
 class NameCreateSchema(BaseModel):
@@ -54,10 +56,10 @@ class MovieSeedSchema(MovieBaseSchema):
 
 
 class MovieCreateSchema(MovieBaseSchema):
-    certification_id: int
-    genre_ids: list[int]
-    star_ids: list[int]
-    director_ids: list[int]
+    certification_id: Id
+    genre_ids: list[Id]
+    star_ids: list[Id]
+    director_ids: list[Id]
 
 
 class MovieUpdateSchema(BaseModel):
@@ -71,10 +73,10 @@ class MovieUpdateSchema(BaseModel):
     description: str | None = None
     price: Price | None = None
 
-    certification_id: int | None = None
-    genre_ids: list[int] | None = None
-    star_ids: list[int] | None = None
-    director_ids: list[int] | None = None
+    certification_id: Id | None = None
+    genre_ids: list[Id] | None = None
+    star_ids: list[Id] | None = None
+    director_ids: list[Id] | None = None
 
 
 class MovieDetailSchema(BaseModel):
@@ -89,6 +91,11 @@ class MovieDetailSchema(BaseModel):
     gross: float | None = None
     description: str
     price: Decimal
+
+    likes: int
+    dislikes: int
+    average_rating: float | None
+    rating_count: int
 
     certification: NameDetailSchema
     genres: list[NameDetailSchema]
@@ -109,6 +116,11 @@ class MovieListItemSchema(BaseModel):
     gross: float | None = None
     price: Decimal
 
+    likes: int
+    dislikes: int
+    average_rating: float | None
+    rating_count: int
+
     certification: NameDetailSchema
     genres: list[NameDetailSchema]
 
@@ -125,14 +137,16 @@ class MovieSortField(str, Enum):
     META_SCORE = "meta_score"
     GROSS = "gross"
     PRICE = "price"
+    LIKES = "likes"
+    RATING = "rating"
 
 
 class MovieQueryParameters(BaseModel):
-    year_from: int | None = Field(default=None, ge=1895)
-    year_to: int | None = Field(default=None, ge=1895)
+    year_from: Year | None = None
+    year_to: Year | None = None
     min_imdb: float | None = Field(default=None, ge=0, le=10)
     min_meta_score: float | None = Field(default=None, ge=0, le=100)
-    genre_id: int | None = None
+    genre_id: Id | None = None
 
     search: (
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None
@@ -140,3 +154,37 @@ class MovieQueryParameters(BaseModel):
 
     sort_by: MovieSortField = MovieSortField.ID
     sort_order: SortOrderEnum = SortOrderEnum.ASC
+
+
+class MovieReactionRequestSchema(BaseModel):
+    reaction: ReactionEnum
+
+
+class MovieReactionResponseSchema(BaseModel):
+    reaction: ReactionEnum | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MovieReactionStatsSchema(BaseModel):
+    likes: int
+    dislikes: int
+
+
+class MovieRatingRequestSchema(BaseModel):
+    score: Score
+
+
+class MovieRatingResponseSchema(BaseModel):
+    score: int | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MovieRatingStatsSchema(BaseModel):
+    average_rating: float | None
+    rating_count: int
+
+
+class MovieFavoriteResponseSchema(BaseModel):
+    is_favorite: bool

@@ -1,10 +1,26 @@
+import enum
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import ForeignKey, Text, DECIMAL, Table, Column, UniqueConstraint
-from sqlalchemy.orm import mapped_column, Mapped, relationship
+from sqlalchemy import (
+    ForeignKey,
+    Text,
+    DECIMAL,
+    Table,
+    Column,
+    UniqueConstraint,
+    Enum,
+    CheckConstraint,
+    select,
+    func,
+    Float,
+)
+from sqlalchemy.orm import mapped_column, Mapped, relationship, column_property
 
 from src.database.base import Base
+
+RATING_WEIGHT = 5
+NEUTRAL_RATING = 5.5
 
 movie_genres = Table(
     "movie_genres",
@@ -26,6 +42,11 @@ movie_directors = Table(
         "director_id", ForeignKey("directors.id", ondelete="RESTRICT"), primary_key=True
     ),
 )
+
+
+class ReactionEnum(str, enum.Enum):
+    LIKE = "like"
+    DISLIKE = "dislike"
 
 
 class UniqueNameBase(Base):
@@ -68,6 +89,35 @@ class Certification(UniqueNameBase):
     )
 
 
+class MovieUserBase(Base):
+    __abstract__ = True
+
+    movie_id: Mapped[int] = mapped_column(
+        ForeignKey("movies.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class MovieReaction(MovieUserBase):
+    __tablename__ = "movie_reactions"
+
+    reaction: Mapped[ReactionEnum] = mapped_column(Enum(ReactionEnum))
+
+
+class MovieRating(MovieUserBase):
+    __tablename__ = "movie_ratings"
+
+    score: Mapped[int]
+
+    __table_args__ = (CheckConstraint("score BETWEEN 1 AND 10", name="score_range"),)
+
+
+class MovieFavorite(MovieUserBase):
+    __tablename__ = "movie_favorites"
+
+
 class Movie(Base):
     __tablename__ = "movies"
 
@@ -84,6 +134,70 @@ class Movie(Base):
     price: Mapped[Decimal] = mapped_column(DECIMAL(10, 2))
     certification_id: Mapped[int] = mapped_column(
         ForeignKey("certifications.id", ondelete="RESTRICT")
+    )
+
+    likes: Mapped[int] = column_property(
+        select(func.count())
+        .where(
+            MovieReaction.movie_id == id, MovieReaction.reaction == ReactionEnum.LIKE
+        )
+        .correlate_except(MovieReaction)
+        .scalar_subquery(),
+        deferred=True,
+        raiseload=True,
+        expire_on_flush=False,
+    )
+    dislikes: Mapped[int] = column_property(
+        select(func.count())
+        .where(
+            MovieReaction.movie_id == id, MovieReaction.reaction == ReactionEnum.DISLIKE
+        )
+        .correlate_except(MovieReaction)
+        .scalar_subquery(),
+        deferred=True,
+        raiseload=True,
+        expire_on_flush=False,
+    )
+    average_rating: Mapped[float | None] = column_property(
+        select(func.round(func.avg(MovieRating.score), 1).cast(Float))
+        .where(MovieRating.movie_id == id)
+        .correlate_except(MovieRating)
+        .scalar_subquery(),
+        deferred=True,
+        raiseload=True,
+        expire_on_flush=False,
+    )
+    rating_count: Mapped[int] = column_property(
+        select(func.count())
+        .where(MovieRating.movie_id == id)
+        .correlate_except(MovieRating)
+        .scalar_subquery(),
+        deferred=True,
+        raiseload=True,
+        expire_on_flush=False,
+    )
+    # weighted_rating = (sum of real scores + NEUTRAL_RATING * RATING_WEIGHT)
+    #                   / (num of real scores + RATING_WEIGHT)
+    weighted_rating: Mapped[float | None] = column_property(
+        (
+            (
+                select(func.sum(MovieRating.score))
+                .where(MovieRating.movie_id == id)
+                .correlate_except(MovieRating)
+                .scalar_subquery()
+                + NEUTRAL_RATING * RATING_WEIGHT
+            )
+            / (
+                select(func.count())
+                .where(MovieRating.movie_id == id)
+                .correlate_except(MovieRating)
+                .scalar_subquery()
+                + RATING_WEIGHT
+            )
+        ).cast(Float),
+        deferred=True,
+        raiseload=True,
+        expire_on_flush=False,
     )
 
     certification: Mapped[Certification] = relationship(
