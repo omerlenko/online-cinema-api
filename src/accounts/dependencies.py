@@ -68,7 +68,7 @@ async def validate_docs_credentials(db: DbDep, credentials: BasicSchemeDep) -> N
     password = credentials.password
 
     user = await get_user_by_email(db=db, email=email)
-    if user is None or not verify_hashed_password(password, user.hashed_password):
+    if user is None or not await verify_hashed_password(password, user.hashed_password):
         raise HTTPException(
             status_code=401,
             detail="Password or email is incorrect",

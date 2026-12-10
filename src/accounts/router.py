@@ -280,7 +280,7 @@ async def login_user(
         raise HTTPException(
             status_code=401, detail="Provided email or password is incorrect"
         )
-    if not verify_hashed_password(login_data.password, user.hashed_password):
+    if not await verify_hashed_password(login_data.password, user.hashed_password):
         raise HTTPException(
             status_code=401, detail="Provided email or password is incorrect"
         )
@@ -623,17 +623,19 @@ async def change_password(
 
     Access tokens already issued remain valid until they expire.
     """
-    if not verify_hashed_password(
+    if not await verify_hashed_password(
         password_data.old_password, current_user.hashed_password
     ):
         raise HTTPException(status_code=400, detail="The old password is incorrect")
 
-    if verify_hashed_password(password_data.new_password, current_user.hashed_password):
+    if await verify_hashed_password(
+        password_data.new_password, current_user.hashed_password
+    ):
         raise HTTPException(
             status_code=400, detail="New password can not be the same as previous one"
         )
 
-    current_user.hashed_password = hash_password(password_data.new_password)
+    current_user.hashed_password = await hash_password(password_data.new_password)
 
     await crud.delete_refresh_token_objects_by_user_id(
         db=db,
@@ -741,7 +743,7 @@ async def reset_password(
         raise HTTPException(status_code=400, detail="Invalid or expired token")
 
     user = password_reset_token.user
-    user.hashed_password = hash_password(data.new_password)
+    user.hashed_password = await hash_password(data.new_password)
 
     await crud.delete_refresh_token_objects_by_user_id(db=db, user_id=user.id)
     await crud.delete_password_reset_token_by_user_id(db=db, user_id=user.id)

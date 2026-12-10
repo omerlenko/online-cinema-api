@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import jwt
 from enum import Enum
 from pwdlib import PasswordHash
+from starlette.concurrency import run_in_threadpool
 
 from src.core.config import get_settings
 
@@ -13,12 +14,20 @@ password_hash = PasswordHash.recommended()
 settings = get_settings()
 
 
-def hash_password(password: str) -> str:
+def _hash_password(password: str) -> str:
     return password_hash.hash(password)
 
 
-def verify_hashed_password(password: str, hashed_password: str) -> bool:
+async def hash_password(password: str) -> str:
+    return await run_in_threadpool(_hash_password, password)
+
+
+def _verify_hashed_password(password: str, hashed_password: str) -> bool:
     return password_hash.verify(password, hashed_password)
+
+
+async def verify_hashed_password(password: str, hashed_password: str) -> bool:
+    return await run_in_threadpool(_verify_hashed_password, password, hashed_password)
 
 
 def generate_token() -> str:
