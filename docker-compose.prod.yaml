@@ -1,8 +1,13 @@
+x-logging: &logging-limits
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   app:
     image: ghcr.io/omerlenko/online-cinema-api:${IMAGE_TAG:-latest}
     env_file:
-      .env
+      - .env
     environment:
       - POSTGRES_HOST=db
       - SMTP_HOST=mailpit
@@ -14,6 +19,7 @@ services:
       minio:
         condition: service_started
     restart: unless-stopped
+    logging: *logging-limits
 
   caddy:
     image: caddy:2.11.9-alpine
@@ -27,6 +33,7 @@ services:
       - "80:80"
       - "443:443"
     restart: unless-stopped
+    logging: *logging-limits
 
   db:
     image: "postgres:18"
@@ -43,6 +50,7 @@ services:
       retries: 5
       start_period: 10s
     restart: unless-stopped
+    logging: *logging-limits
 
   minio:
     image: cgr.dev/chainguard/minio:latest@sha256:f6243be11aaaa2fe654d260558e2b3fcef50135e78a3abfd0db802b13444f059
@@ -55,6 +63,7 @@ services:
       - "127.0.0.1:9001:9001"
     command: server /data --console-address ":9001"
     restart: unless-stopped
+    logging: *logging-limits
 
   redis:
     image: redis:8.10-alpine
@@ -65,12 +74,13 @@ services:
       retries: 3
       start_period: 5s
     restart: unless-stopped
+    logging: *logging-limits
 
   celery-worker:
     image: ghcr.io/omerlenko/online-cinema-api:${IMAGE_TAG:-latest}
     entrypoint: [ "celery", "-A", "src.celery_app", "worker", "--loglevel=info", "--concurrency=2" ]
     env_file:
-      .env
+      - .env
     environment:
       - POSTGRES_HOST=db
       - REDIS_HOST=redis
@@ -80,18 +90,20 @@ services:
       db:
         condition: service_healthy
     restart: unless-stopped
+    logging: *logging-limits
 
   celery-beat:
     image: ghcr.io/omerlenko/online-cinema-api:${IMAGE_TAG:-latest}
     entrypoint: [ "celery", "-A", "src.celery_app", "beat", "--loglevel=info", "--schedule=/tmp/celerybeat-schedule" ]
     env_file:
-      .env
+      - .env
     environment:
       - REDIS_HOST=redis
     depends_on:
       redis:
         condition: service_healthy
     restart: unless-stopped
+    logging: *logging-limits
 
   mailpit:
     image: axllent/mailpit:v1.31
@@ -105,6 +117,7 @@ services:
     volumes:
       - mailpit_data:/data
     restart: unless-stopped
+    logging: *logging-limits
 
 
 volumes:
