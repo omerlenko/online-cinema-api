@@ -12,6 +12,7 @@ from src.accounts import demo
 from src.accounts.models import User, UserGroup, UserGroupEnum, UserProfile
 from src.cart.models import Cart, CartItem
 from src.core.config import get_settings
+from src.core.security import hash_password
 from src.core.storage import ObjectStorage
 from src.movies.models import (
     Movie,
@@ -28,7 +29,7 @@ settings = get_settings()
 ACCOUNTS_URL = f"{settings.API_VERSION_PREFIX}/accounts"
 CART_URL = f"{settings.API_VERSION_PREFIX}/cart"
 
-DEMO_EMAIL = "demo@example.com"
+DEMO_EMAIL = "demo@example.org"
 DEMO_PASSWORD = "DemoPassword123!"
 DEMO_MOVIES = [
     ("Terminator 2: Judgment Day", 1991, 137),
@@ -191,16 +192,20 @@ async def test_reset_restores_changed_account(
     user_id = await get_demo_user_id(db_session)
     assert user_id is not None
 
-    # a reviewer logs in and changes the password
+    # a reviewer logs in, and can't change the demo password through the API
     user = await db_session.get(User, user_id)
     assert user is not None
+    tokens = (await login(client, DEMO_PASSWORD)).json()
     response = await client.post(
         f"{ACCOUNTS_URL}/change-password",
         json={"old_password": DEMO_PASSWORD, "new_password": "Changed12345!"},
         headers=auth_headers(user),
     )
-    assert response.status_code == 200, "Expected status code 200 OK"
-    tokens = (await login(client, "Changed12345!")).json()
+    assert response.status_code == 403, "Expected status code 403 Forbidden"
+
+    # ... but if the password changed some other way, the reset restores it
+    user.hashed_password = await hash_password("Changed12345!")
+    await db_session.commit()
 
     # ... and changes the account's data
     extra_movie = await create_movie(name="Extra Movie")

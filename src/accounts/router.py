@@ -607,7 +607,7 @@ async def logout_user(db: DbDep, token_data: RefreshTokenRequestSchema) -> None:
         },
         403: {
             "model": ErrorResponseSchema,
-            "description": "User is not active",
+            "description": "User is not active, or is a demo account.",
         },
     },
 )
@@ -622,7 +622,17 @@ async def change_password(
     If refresh_token is provided, that session stays logged in.
 
     Access tokens already issued remain valid until they expire.
+
+    The demo account's password can't be changed.
     """
+    if (
+        settings.DEMO_USER_EMAIL
+        and current_user.email == settings.DEMO_USER_EMAIL.lower()
+    ):
+        raise HTTPException(
+            status_code=403, detail="The demo account's password can't be changed"
+        )
+
     if not await verify_hashed_password(
         password_data.old_password, current_user.hashed_password
     ):
