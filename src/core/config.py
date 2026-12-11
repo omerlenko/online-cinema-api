@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, EmailStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     MINIO_ROOT_PASSWORD: str
     MINIO_ENDPOINT_URL: str = "http://localhost:9000"
     MINIO_BUCKET: str = "avatars"
+
+    DEMO_USER_EMAIL: EmailStr | None = None
+    DEMO_USER_PASSWORD: str | None = None
 
     model_config = SettingsConfigDict(env_file=".env")
 
