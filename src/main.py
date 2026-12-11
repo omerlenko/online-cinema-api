@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.openapi.docs import get_swagger_ui_html, get_redoc_html
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from src.core.rate_limit import limiter, DOCS_RATE_LIMIT
 from src.accounts.dependencies import validate_docs_credentials, BasicSchemeDep
@@ -107,3 +107,8 @@ async def custom_redoc_ui_html(
 ) -> HTMLResponse:
     await validate_docs_credentials(db=db, credentials=credentials)
     return get_redoc_html(openapi_url="/openapi.json", title=app.title)
+
+
+@app.get("/", include_in_schema=False)
+async def redirect_to_docs() -> RedirectResponse:
+    return RedirectResponse("/docs")
