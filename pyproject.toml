@@ -1,6 +1,6 @@
 [project]
 name = "online-cinema-api"
-version = "0.1.0"
+version = "1.0"
 description = "Backend API for an online cinema platform."
 authors = [
     { name = "Oleksandr Merlenko", email = "s.merlenko@gmail.com" }
