@@ -1,14 +1,14 @@
 import logging
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Depends, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.openapi.docs import get_swagger_ui_html, get_redoc_html
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from src.core.rate_limit import limiter
-from src.accounts.dependencies import validate_docs_credentials
+from src.core.rate_limit import limiter, DOCS_RATE_LIMIT
+from src.accounts.dependencies import validate_docs_credentials, BasicSchemeDep
 from src.accounts.router import router as accounts_router
 from src.movies.router import router as movies_router
 from src.cart.router import router as cart_router
@@ -18,7 +18,14 @@ from src.core.config import get_settings
 from src.database.session import DbDep
 from src.core.schemas import HealthResponseSchema, ErrorResponseSchema
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    title="Online Cinema API",
+    version="1.0",
+    description="Online cinema backend with Stripe payments, running live on AWS.",
+)
 app.state.limiter = limiter
 settings = get_settings()
 api_version_prefix = settings.API_VERSION_PREFIX
@@ -67,22 +74,40 @@ async def health(db: DbDep) -> HealthResponseSchema:
 
 @app.get(
     "/openapi.json",
-    dependencies=[Depends(validate_docs_credentials)],
     include_in_schema=False,
 )
-async def custom_openapi_json() -> dict[str, Any]:
+@limiter.limit(DOCS_RATE_LIMIT)
+async def custom_openapi_json(
+    db: DbDep,
+    credentials: BasicSchemeDep,
+    request: Request,
+) -> dict[str, Any]:
+    await validate_docs_credentials(db=db, credentials=credentials)
     return app.openapi()
 
 
-@app.get(
-    "/docs", dependencies=[Depends(validate_docs_credentials)], include_in_schema=False
-)
-async def custom_swagger_ui_html() -> HTMLResponse:
+@app.get("/docs", include_in_schema=False)
+@limiter.limit(DOCS_RATE_LIMIT)
+async def custom_swagger_ui_html(
+    db: DbDep,
+    credentials: BasicSchemeDep,
+    request: Request,
+) -> HTMLResponse:
+    await validate_docs_credentials(db=db, credentials=credentials)
     return get_swagger_ui_html(openapi_url="/openapi.json", title=app.title)
 
 
-@app.get(
-    "/redoc", dependencies=[Depends(validate_docs_credentials)], include_in_schema=False
-)
-async def custom_redoc_ui_html() -> HTMLResponse:
+@app.get("/redoc", include_in_schema=False)
+@limiter.limit(DOCS_RATE_LIMIT)
+async def custom_redoc_ui_html(
+    db: DbDep,
+    credentials: BasicSchemeDep,
+    request: Request,
+) -> HTMLResponse:
+    await validate_docs_credentials(db=db, credentials=credentials)
     return get_redoc_html(openapi_url="/openapi.json", title=app.title)
+
+
+@app.get("/", include_in_schema=False)
+async def redirect_to_docs() -> RedirectResponse:
+    return RedirectResponse("/docs")

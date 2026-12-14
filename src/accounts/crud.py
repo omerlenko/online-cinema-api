@@ -107,7 +107,7 @@ async def get_user_group_by_name(
 async def create_user(
     db: AsyncSession, data: UserRegistrationRequestSchema, user_group: UserGroup
 ) -> User:
-    hashed_password = hash_password(data.password)
+    hashed_password = await hash_password(data.password)
     user = User(
         email=data.email, hashed_password=hashed_password, group_id=user_group.id
     )

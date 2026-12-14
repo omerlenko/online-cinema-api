@@ -115,3 +115,23 @@ async def test_docs_auth_disabled(
 
     response = await client.get(url=url)
     assert response.status_code == 200, "Expected status code 200 OK"
+
+
+async def test_docs_auth_rate_limiter(
+    client: AsyncClient,
+    create_user: Callable[..., Awaitable[User]],
+    url: str,
+    toggle_docs_auth: Callable[[bool], None],
+):
+    toggle_docs_auth(True)
+
+    email = "user@example.com"
+    password = "Password12345!"
+    await create_user(email=email, password=password, is_active=True)
+
+    for _ in range(20):
+        response = await client.get(url=url, auth=(email, "WrongPass123!"))
+        assert response.status_code == 401, "Expected status code 401 Unauthorized"
+
+    response = await client.get(url=url, auth=(email, "WrongPass123!"))
+    assert response.status_code == 429, "Expected status code 429 Too Many Requests"

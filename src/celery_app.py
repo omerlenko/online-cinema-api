@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from celery import Celery
+from celery.schedules import crontab
 
 from src.core.config import get_settings
 
@@ -22,6 +23,10 @@ app.conf.update(
             "schedule": timedelta(
                 minutes=settings.EXPIRED_TOKEN_CLEANUP_INTERVAL_MINUTES
             ),
+        },
+        "reset_demo_account": {
+            "task": "src.accounts.tasks.reset_demo_account",
+            "schedule": crontab(hour=3, minute=0),
         },
     },
 )

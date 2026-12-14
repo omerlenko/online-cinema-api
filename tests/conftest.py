@@ -137,7 +137,7 @@ def create_user(db_session: AsyncSession) -> Callable[..., Awaitable[User]]:
         assert group is not None
         user = User(
             email=email,
-            hashed_password=hash_password(password),
+            hashed_password=await hash_password(password),
             group_id=group.id,
             is_active=is_active,
         )

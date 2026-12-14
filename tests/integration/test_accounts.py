@@ -65,7 +65,7 @@ async def test_register_user(
         created_user.group.name == UserGroupEnum.USER
     ), "Created user's group is not USER"
     assert (
-        verify_hashed_password(payload["password"], created_user.hashed_password)
+        await verify_hashed_password(payload["password"], created_user.hashed_password)
         is True
     ), "Created user's password is not hashed"
 
@@ -641,8 +641,8 @@ async def test_change_password(
 
     assert response.status_code == 200, "Expected status code 200 OK"
     await db_session.refresh(user)
-    assert not verify_hashed_password(old_password, user.hashed_password)
-    assert verify_hashed_password(new_password, user.hashed_password)
+    assert not await verify_hashed_password(old_password, user.hashed_password)
+    assert await verify_hashed_password(new_password, user.hashed_password)
     assert not await db_session.scalar(
         select(exists().where(RefreshToken.user_id == user.id))
     )
@@ -868,8 +868,8 @@ async def test_reset_password(
 
     assert response.status_code == 200, "Expected status code 200 OK"
     await db_session.refresh(user)
-    assert not verify_hashed_password(old_password, user.hashed_password)
-    assert verify_hashed_password(new_password, user.hashed_password)
+    assert not await verify_hashed_password(old_password, user.hashed_password)
+    assert await verify_hashed_password(new_password, user.hashed_password)
     assert not await db_session.scalar(
         select(exists().where(PasswordResetToken.user_id == user.id))
     )
@@ -1234,7 +1234,7 @@ async def test_create_admin_command(db_session: AsyncSession):
         select(User).options(joinedload(User.group)).where(User.id == created_user.id)
     )
     assert admin_user is not None, "The user is not found"
-    assert verify_hashed_password(
+    assert await verify_hashed_password(
         password, admin_user.hashed_password
     ), "The password is invalid"
     assert admin_user.is_active, "The user is not active"
