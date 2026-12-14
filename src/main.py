@@ -24,8 +24,7 @@ app = FastAPI(
     openapi_url=None,
     title="Online Cinema API",
     version="1.0",
-    description="Backend API for an online cinema platform where users can browse, "
-    "purchase, and watch movies.",
+    description="Online cinema backend with Stripe payments, running live on AWS.",
 )
 app.state.limiter = limiter
 settings = get_settings()
