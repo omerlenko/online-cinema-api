@@ -72,6 +72,11 @@ async def health(db: DbDep) -> HealthResponseSchema:
     return HealthResponseSchema(status="ok", database="ok")
 
 
+@app.head("/health", include_in_schema=False)
+async def health_head(db: DbDep) -> None:
+    await health(db=db)
+
+
 @app.get(
     "/openapi.json",
     include_in_schema=False,
